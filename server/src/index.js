@@ -16,6 +16,8 @@ import { limparRegistros } from "./db/registros.js";
 import { perfisRoutes } from './routes/perfis.js';
 import { centralAcessosRoutes } from './routes/centralAcessos.js';
 
+import { handleMcp, config as mcpConfig, resourceMetadata } from "./routes/mcpRelatorios.js";
+
 const app = new Hono();
 app.use('*', observarRequisicao);
 
@@ -51,6 +53,13 @@ app.use(
 // rodar. Esta camada extra bloqueia a escrita em si (POST/PUT/PATCH/DELETE)
 // vinda de fora da lista de origens permitidas. Ver
 // RELATORIO-SEGURANCA-2026-09-24.md, achado 1.
+// MCP usa Bearer OAuth, nunca cookies. Rotas próprias antes do CSRF do navegador.
+app.all("/mcp", (c) => handleMcp(c.req.raw, c.env));
+app.get("/.well-known/oauth-protected-resource/mcp", (c) => {
+  const cfg = mcpConfig(c.env);
+  c.header("Cache-Control", "no-store");
+  return cfg ? c.json(resourceMetadata(cfg)) : c.json({ erro: "Integração indisponível." }, 404);
+});
 app.use("*", bloquearCsrf);
 
 app.get("/api/health", (c) => {
