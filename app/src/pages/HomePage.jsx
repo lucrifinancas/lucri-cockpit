@@ -1,3 +1,4 @@
+import { previousExpenseTotal, reconciliation } from '../data/financeResponse';
 import { categoryLabel } from "../data/labels";
 import HistoryState from "../components/home/HistoryState";
 import { todayISO, previousRange, formatRange } from "../data/period";
@@ -43,20 +44,6 @@ const fmtBRL = new Intl.NumberFormat("pt-BR", {
   currency: "BRL",
 });
 
-// Reconcilia a soma por categoria com o total oficial (`totais.pago.valor`
-// do Conta Azul). Às vezes o campo `pago` de um lançamento individual não
-// bate com o agregado que o próprio Conta Azul reporta pro mesmo período
-// (confirmado comparando com o relatório nativo deles — provável taxa de
-// liquidação que um endpoint reflete e o outro não). Sem isso, a soma das
-// categorias podia passar de 100% do total. Ajuste proporcional, não muda
-// a ordem nem esconde nenhuma categoria.
-function reconciliarComTotal(porCategoria, totalOficial) {
-  const somaBruta = sumValores(porCategoria.map((d) => ({ valor: d.valor })));
-  if (somaBruta === 0 || somaBruta === totalOficial) return porCategoria;
-  const fator = totalOficial / somaBruta;
-  return porCategoria.map((d) => ({ ...d, valor: d.valor * fator }));
-}
-
 // Top N categorias de uma lista `{categoria, valor}[]` já ordenada, com o
 // resto agrupado em "Outros" — usado tanto pra receitas quanto despesas
 // (as duas já são dado real, ver API-CONTRACT.md). N real nunca passa do
@@ -101,11 +88,12 @@ const MESES = [
   "novembro",
   "dezembro",
 ];
+/** Rótulo de calendário civil; nunca converte vencimento em instante. */
 function rotuloPeriodo({ start, end }) {
   if (!start || !end) return "Todos os dados";
   const [ai, mi, di] = start.split("-").map(Number);
   const [af, mf, df] = end.split("-").map(Number);
-  const ultimoDia = new Date(af, mf, 0).getDate();
+  const ultimoDia = new Date(Date.UTC(af, mf, 0)).getUTCDate();
   if (
     ai === af &&
     mi === mf &&
@@ -140,14 +128,15 @@ const AGEING_BUCKETS = [
   { label: "90+ dias", max: Infinity },
 ];
 
+/** Idade em dias civis de São Paulo, sem diferenças de hora ou DST. */
 function buildAgeing(lancamentos) {
-  const hoje = new Date();
+  const hoje = Date.parse(`${todayISO()}T00:00:00Z`);
   const buckets = AGEING_BUCKETS.map((b) => ({ ...b, valor: 0 }));
   for (const l of lancamentos) {
     if (l.status !== "ATRASADO" || !l.valor_em_aberto) continue;
     const diasAtraso = Math.max(
       0,
-      Math.floor((hoje - new Date(l.data_vencimento)) / 86400000),
+      Math.floor((hoje - Date.parse(`${l.data_vencimento}T00:00:00Z`)) / 86400000),
     );
     const bucket =
       buckets.find((b) => diasAtraso <= b.max) ?? buckets[buckets.length - 1];
@@ -162,6 +151,7 @@ function buildAgeing(lancamentos) {
     }));
 }
 
+/** Visão financeira por vencimento, com categorias brutas e diferenças visíveis. */
 export default function HomePage() {
   const [analise, setAnalise] = useState("receitas");
   const { user } = useAuth();
@@ -172,6 +162,7 @@ export default function HomePage() {
     previousHome,
     previousEntradas,
     previousDespesas,
+    comparisonLoading,
     loading,
     error,
     retry,
@@ -188,6 +179,7 @@ export default function HomePage() {
     () =>
       home
         ? new Date().toLocaleTimeString("pt-BR", {
+            timeZone: "America/Sao_Paulo",
             hour: "2-digit",
             minute: "2-digit",
           })
@@ -237,11 +229,8 @@ export default function HomePage() {
     );
   }
 
-  // Regime de caixa (ver "⚠️ Regime de caixa" no topo do API-CONTRACT.md):
-  // totais.pago.valor (o que realmente entrou), não totais.todos.
-  // Receitas = Entradas pagas; Despesas = despesas das categorias marcadas em
-  // Ajustes (mesma definição do /historico-mensal, que calcula o Resultado
-  // histórico) — Resultado do mês = Receitas − Despesas, igual ao gráfico.
+  // Base mantida: valores pagos dos títulos com vencimento no intervalo.
+  // Não afirmar data de liquidação sem a homologação específica de AUD-02.
   const totalEntradas = entradas?.totais?.pago?.valor ?? 0;
   const totalDespesas = sumValores(despesas);
   const resultado = totalEntradas - totalDespesas;
@@ -263,14 +252,14 @@ export default function HomePage() {
   const prevEntradas = previousEntradas
     ? previousEntradas.totais.pago.valor
     : null;
-  const prevDespesas = previousEntradas ? sumValores(previousDespesas) : null;
+  const prevDespesas = previousExpenseTotal(previousDespesas);
   const deltaEntradas = previousEntradas
     ? computeDelta(totalEntradas, prevEntradas)
     : null;
-  const deltaDespesas = previousEntradas
+  const deltaDespesas = prevDespesas !== null
     ? computeDelta(totalDespesas, prevDespesas)
     : null;
-  const deltaRes = previousEntradas
+  const deltaRes = previousEntradas && prevDespesas !== null
     ? deltaResultado(resultado, prevEntradas - prevDespesas)
     : null;
   const deltaVencidas = previousHome
@@ -294,6 +283,7 @@ export default function HomePage() {
         }
       : null;
 
+  const comparisonStatus = (available) => comparisonLoading ? 'Comparação carregando…' : available ? 'Sem base percentual no período anterior' : 'Comparação indisponível';
   const ageingChart = buildAgeing(entradas?.lancamentos ?? []);
 
   // Saldo em conta: foto de agora (não depende do período selecionado),
@@ -307,8 +297,8 @@ export default function HomePage() {
   // Receitas por categoria: dado real (`categoria` do lançamento, ver
   // API-CONTRACT.md /entradas) — substitui a antiga divisão recorrente/
   // pontual/outro, que era inventada no mock e não existe na API real.
-  // Regime de caixa: soma valor_pago por lançamento, não valor (total do
-  // título, pago ou não) — ver "⚠️ Regime de caixa" no API-CONTRACT.md.
+  // Pago acumulado dos títulos selecionados por vencimento, sem afirmar
+  // data de liquidação. A soma por categoria permanece bruta.
   // Agrupa pela categoria master escolhida em Ajustes → Categorias de
   // Receita (`mae_exibicao`, "Sem mãe" se ainda não classificada); ao abrir,
   // as categorias originais do Conta Azul. Sem `mae_exibicao` (backend
@@ -319,26 +309,19 @@ export default function HomePage() {
     subcategoria: l.categoria,
     categoria: l.mae_exibicao ?? l.categoria,
   }));
-  const receitasPorCategoria = reconciliarComTotal(
-    groupByCategoria(receitasLanc),
-    totalEntradas,
-  );
+  const receitasPorCategoria = groupByCategoria(receitasLanc);
   const receitasChart = topCategorias(receitasPorCategoria);
-  // Mesmo fator do reconciliarComTotal, pra soma das filhas bater com a mãe.
-  const somaBrutaReceitas = sumValores(receitasLanc);
-  const fatorReceitas = somaBrutaReceitas
-    ? totalEntradas / somaBrutaReceitas
-    : 1;
+  const conciliacaoReceitas = reconciliation(receitasLanc, totalEntradas);
+  const somaBrutaReceitas = conciliacaoReceitas.total;
   const receitasPorMae = new Map();
   for (const l of receitasLanc) {
     const filhas = receitasPorMae.get(l.categoria) ?? new Map();
     const nome = l.subcategoria ?? "Sem categoria";
-    filhas.set(nome, (filhas.get(nome) ?? 0) + l.valor * fatorReceitas);
+    filhas.set(nome, (filhas.get(nome) ?? 0) + l.valor);
     receitasPorMae.set(l.categoria, filhas);
   }
   const totalReceitasSemMae =
-    sumValores(receitasLanc.filter((l) => "mae" in l && !l.mae)) *
-    fatorReceitas;
+    sumValores(receitasLanc.filter((l) => "mae" in l && !l.mae));
   const receitasTabela = receitasChart.map((d) => ({
     label: d.categoria,
     value: d.valor,
@@ -423,7 +406,7 @@ export default function HomePage() {
         <div>
           <h1 className="page-title">Visão geral</h1>
           <p className="home-sub">
-            Seu caixa e os resultados do período.
+            Saldo atual e títulos do período selecionado.
           </p>
         </div>
         {/* Só afirma o que é verdade: se a Home carregou, a conexão funcionou. */}
@@ -433,7 +416,7 @@ export default function HomePage() {
         </p>
       </header>
 
-      <p className="section-eyebrow">Seus indicadores</p>
+      <p className="section-empty">Base do período: vencimento dos títulos. Os valores pagos são acumulados desses títulos; não representam liquidações por data de pagamento.</p>
       {/* 1. O que está acontecendo agora? */}
       <div className="home-kpis">
         {isVisible("saldoConta") && (
@@ -457,6 +440,7 @@ export default function HomePage() {
             tone={resultado < 0 ? "negative" : "positive"}
             highlight
             hideDot
+            comparisonStatus={comparisonStatus(previousEntradas && prevDespesas !== null)}
             context="Receitas − despesas"
           />
         )}
@@ -467,7 +451,8 @@ export default function HomePage() {
             icon={ArrowCircleDown}
             comparisonLabel={comparisonLabel}
             delta={deltaEntradas}
-            context="Recebido no período"
+            comparisonStatus={comparisonStatus(previousEntradas)}
+            context="Pago dos títulos com vencimento no período"
           />
         )}
         {isVisible("despesas") && (
@@ -478,7 +463,8 @@ export default function HomePage() {
             comparisonLabel={comparisonLabel}
             delta={deltaDespesas}
             invertDeltaColor
-            context="Pago no período"
+            comparisonStatus={comparisonStatus(prevDespesas !== null)}
+            context="Pago dos títulos com vencimento no período"
           />
         )}
         {isVisible("contasVencidas") && (
@@ -613,6 +599,8 @@ export default function HomePage() {
             </h2>
             <span className="home-card-period">{periodo}</span>
           </header>
+          {conciliacaoReceitas.state === 'divergente' && <p className="pending-notice" role="status">Diferença entre a origem e os lançamentos: {conciliacaoReceitas.difference > 0 ? '+' : ''}{fmtBRL.format(conciliacaoReceitas.difference)}. Valores das categorias preservados.</p>}
+          <p className="section-empty">Categorias: {fmtBRL.format(somaBrutaReceitas)} · Total informado pela origem: {fmtBRL.format(totalEntradas)}.</p>
           {receitasDonut.length ? (
             <ProportionDonut
               data={receitasDonut.map((d) => ({
@@ -720,7 +708,8 @@ export default function HomePage() {
               )}
               <EntradasSummaryTable
                 rows={receitasTabela}
-                total={totalEntradas}
+                total={somaBrutaReceitas}
+                totalLabel="Total dos lançamentos"
               />
             </section>
             <section className="page-section" hidden={analise !== "despesas"}>

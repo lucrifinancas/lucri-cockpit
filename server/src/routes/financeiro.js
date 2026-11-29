@@ -1,8 +1,9 @@
 import { Hono } from "hono";
-import { exigirLeituraCliente } from "../auth/guard.js";
+import { exigirLeituraCliente, exigirRelatorioInterno } from "../auth/guard.js";
 import { obterAccessTokenValido } from "../contaazul/tokenManager.js";
-import { resolverPeriodo } from "../utils/periodo.js";
+import { resolverPeriodo, hojeSaoPaulo } from "../utils/periodo.js";
 import {
+  criarOrcamentoLeitura,
   buscarContasAPagar,
   buscarContasAReceber,
   buscarEstruturaDre,
@@ -22,7 +23,9 @@ export const financeiroRoutes = new Hono();
 
 financeiroRoutes.get("/:clienteId/entradas", exigirLeituraCliente(), async (c) => {
   const clienteId = Number(c.req.param("clienteId"));
-  const { de, ate } = resolverPeriodo(c);
+  const periodo = resolverPeriodo(c);
+  const { de, ate } = periodo;
+  const leitura = criarOrcamentoLeitura();
 
   const accessToken = await obterAccessTokenValido(c.env.DB, c.env, clienteId);
   if (!accessToken) {
@@ -30,7 +33,7 @@ financeiroRoutes.get("/:clienteId/entradas", exigirLeituraCliente(), async (c) =
   }
 
   const [dados, maePorCategoria] = await Promise.all([
-    buscarContasAReceber(accessToken, { de, ate }),
+    buscarContasAReceber(accessToken, { de, ate }, leitura),
     listarMaesPorCategoriaReceita(c.env.DB, clienteId),
   ]);
 
@@ -38,7 +41,8 @@ financeiroRoutes.get("/:clienteId/entradas", exigirLeituraCliente(), async (c) =
   // `categoria` continua sendo a original (quem já lia /entradas não muda);
   // a mãe vem à parte em `mae` (nula = ainda sem mãe) e `mae_exibicao`.
   return c.json({
-    periodo: { de, ate },
+    periodo,
+    integridade: dados.integridade,
     totais: dados.totais,
     lancamentos: dados.itens.map((item) => {
       const lancamento = normalizarLancamento(item, "entrada");
@@ -50,7 +54,9 @@ financeiroRoutes.get("/:clienteId/entradas", exigirLeituraCliente(), async (c) =
 
 financeiroRoutes.get("/:clienteId/saidas", exigirLeituraCliente(), async (c) => {
   const clienteId = Number(c.req.param("clienteId"));
-  const { de, ate } = resolverPeriodo(c);
+  const periodo = resolverPeriodo(c);
+  const { de, ate } = periodo;
+  const leitura = criarOrcamentoLeitura();
 
   const accessToken = await obterAccessTokenValido(c.env.DB, c.env, clienteId);
   if (!accessToken) {
@@ -58,7 +64,7 @@ financeiroRoutes.get("/:clienteId/saidas", exigirLeituraCliente(), async (c) => 
   }
 
   const [dados, maePorCategoria] = await Promise.all([
-    buscarContasAPagar(accessToken, { de, ate }),
+    buscarContasAPagar(accessToken, { de, ate }, leitura),
     listarMaesPorCategoria(c.env.DB, clienteId),
   ]);
 
@@ -66,7 +72,8 @@ financeiroRoutes.get("/:clienteId/saidas", exigirLeituraCliente(), async (c) => 
   // de Contas a pagar, 07/10). `categoria` continua a original; saída sem
   // mãe (ex: transferência) vem com `mae` nula e `mae_exibicao` "Sem mãe".
   return c.json({
-    periodo: { de, ate },
+    periodo,
+    integridade: dados.integridade,
     totais: dados.totais,
     lancamentos: dados.itens.map((item) => {
       const lancamento = normalizarLancamento(item, "saida");
@@ -78,7 +85,9 @@ financeiroRoutes.get("/:clienteId/saidas", exigirLeituraCliente(), async (c) => 
 
 financeiroRoutes.get("/:clienteId/despesas", exigirLeituraCliente(), async (c) => {
   const clienteId = Number(c.req.param("clienteId"));
-  const { de, ate } = resolverPeriodo(c);
+  const periodo = resolverPeriodo(c);
+  const { de, ate } = periodo;
+  const leitura = criarOrcamentoLeitura();
 
   const accessToken = await obterAccessTokenValido(c.env.DB, c.env, clienteId);
   if (!accessToken) {
@@ -86,8 +95,8 @@ financeiroRoutes.get("/:clienteId/despesas", exigirLeituraCliente(), async (c) =
   }
 
   const [dados, categorias, maePorCategoria, overridesDespesa] = await Promise.all([
-    buscarContasAPagar(accessToken, { de, ate }),
-    buscarCategorias(accessToken),
+    buscarContasAPagar(accessToken, { de, ate }, leitura),
+    buscarCategorias(accessToken, leitura),
     listarMaesPorCategoria(c.env.DB, clienteId),
     listarOverridesDespesa(c.env.DB, clienteId),
   ]);
@@ -110,7 +119,8 @@ financeiroRoutes.get("/:clienteId/despesas", exigirLeituraCliente(), async (c) =
   const totalPago = lancamentos.reduce((soma, item) => soma + item.valor_pago, 0);
 
   return c.json({
-    periodo: { de, ate },
+    periodo,
+    integridade: dados.integridade,
     total_pago: totalPago,
     lancamentos,
   });
@@ -118,7 +128,9 @@ financeiroRoutes.get("/:clienteId/despesas", exigirLeituraCliente(), async (c) =
 
 financeiroRoutes.get("/:clienteId/caixa", exigirLeituraCliente(), async (c) => {
   const clienteId = Number(c.req.param("clienteId"));
-  const { de, ate } = resolverPeriodo(c);
+  const periodo = resolverPeriodo(c);
+  const { de, ate } = periodo;
+  const leitura = criarOrcamentoLeitura();
 
   const accessToken = await obterAccessTokenValido(c.env.DB, c.env, clienteId);
   if (!accessToken) {
@@ -126,15 +138,16 @@ financeiroRoutes.get("/:clienteId/caixa", exigirLeituraCliente(), async (c) => {
   }
 
   const [entradas, saidas] = await Promise.all([
-    buscarContasAReceber(accessToken, { de, ate }),
-    buscarContasAPagar(accessToken, { de, ate }),
+    buscarContasAReceber(accessToken, { de, ate }, leitura),
+    buscarContasAPagar(accessToken, { de, ate }, leitura),
   ]);
 
   const totalEntradasPago = entradas.totais.pago.valor;
   const totalSaidasPago = saidas.totais.pago.valor;
 
   return c.json({
-    periodo: { de, ate },
+    periodo,
+    integridade: { estado: "completa" },
     entradas: entradas.totais,
     saidas: saidas.totais,
     saldo_periodo: totalEntradasPago - totalSaidasPago,
@@ -145,9 +158,11 @@ financeiroRoutes.get("/:clienteId/caixa", exigirLeituraCliente(), async (c) => {
 // configurada no Conta Azul pra esse cliente — não é uma regra nossa,
 // é a árvore contábil de verdade, com cada categoria já encaixada no
 // lugar certo (ver DECISOES-E-ESCOPO.md e API-CONTRACT.md).
-financeiroRoutes.get("/:clienteId/dre", exigirLeituraCliente(), async (c) => {
+financeiroRoutes.get("/:clienteId/dre", exigirLeituraCliente(), exigirRelatorioInterno, async (c) => {
   const clienteId = Number(c.req.param("clienteId"));
-  const { de, ate } = resolverPeriodo(c);
+  const periodo = resolverPeriodo(c);
+  const { de, ate } = periodo;
+  const leitura = criarOrcamentoLeitura();
 
   const accessToken = await obterAccessTokenValido(c.env.DB, c.env, clienteId);
   if (!accessToken) {
@@ -155,9 +170,9 @@ financeiroRoutes.get("/:clienteId/dre", exigirLeituraCliente(), async (c) => {
   }
 
   const [estrutura, contasAPagar, contasAReceber] = await Promise.all([
-    buscarEstruturaDre(accessToken),
-    buscarContasAPagar(accessToken, { de, ate }),
-    buscarContasAReceber(accessToken, { de, ate }),
+    buscarEstruturaDre(accessToken, leitura),
+    buscarContasAPagar(accessToken, { de, ate }, leitura),
+    buscarContasAReceber(accessToken, { de, ate }, leitura),
   ]);
 
   // Cada categoria já entra com o sinal certo: contas a receber somam
@@ -176,7 +191,7 @@ financeiroRoutes.get("/:clienteId/dre", exigirLeituraCliente(), async (c) => {
 
   const dre = montarDre(estrutura, valorPorCategoria);
 
-  return c.json({ periodo: { de, ate }, ...dre });
+  return c.json({ periodo, integridade: { estado: "completa" }, ...dre });
 });
 
 // Balanço SIMPLIFICADO (financeiro) — não é um balanço patrimonial contábil
@@ -196,17 +211,18 @@ financeiroRoutes.get("/:clienteId/dre", exigirLeituraCliente(), async (c) => {
 // mesmo achado do histórico) — a "foto" agora atualiza em até ~1 dia em vez
 // de tempo real, igual o histórico. Só o disponível (saldo bancário) segue
 // ao vivo — são poucas contas, barato de buscar toda vez.
-financeiroRoutes.get("/:clienteId/balanco", exigirLeituraCliente(), async (c) => {
+financeiroRoutes.get("/:clienteId/balanco", exigirLeituraCliente(), exigirRelatorioInterno, async (c) => {
   const clienteId = Number(c.req.param("clienteId"));
+  const leitura = criarOrcamentoLeitura();
 
   const accessToken = await obterAccessTokenValido(c.env.DB, c.env, clienteId);
   if (!accessToken) {
     return c.json({ erro: "Cliente ainda não conectou o Conta Azul." }, 404);
   }
 
-  const contasBancarias = await buscarContasBancarias(accessToken);
+  const contasBancarias = await buscarContasBancarias(accessToken, leitura);
   const contasAtivas = contasBancarias.itens.filter((conta) => conta.ativo);
-  const saldos = await Promise.all(contasAtivas.map((conta) => buscarSaldoConta(accessToken, conta.id)));
+  const saldos = await Promise.all(contasAtivas.map((conta) => buscarSaldoConta(accessToken, conta.id, leitura)));
   const disponivel = saldos.reduce((soma, saldo) => soma + saldo, 0);
 
   const { realizavel, passivo: passivoCirculante } = await somarAbertoNaJanela(
@@ -215,9 +231,8 @@ financeiroRoutes.get("/:clienteId/balanco", exigirLeituraCliente(), async (c) =>
     mesesJanelaBalanco()
   );
 
-  const hoje = new Date();
   return c.json({
-    gerado_em: hoje.toISOString().slice(0, 10),
+    gerado_em: hojeSaoPaulo(),
     ativo: {
       disponivel,
       realizavel,

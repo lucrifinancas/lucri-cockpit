@@ -3,6 +3,7 @@ import StatCard from "../components/StatCard";
 import AccountingTable from "../components/AccountingTable";
 import "../styles/page.css";
 
+/** Posição interna; data civil recebida não passa por conversão de instante. */
 export default function BalancoPage() {
   const { balanco, loading, error } = useBalanco();
 
@@ -68,7 +69,7 @@ export default function BalancoPage() {
         <>
           <div className="stat-row">
             <StatCard
-              label={`Saldo em ${new Date(balanco.gerado_em + "T00:00:00").toLocaleDateString("pt-BR")}`}
+              label={`Saldo em ${balanco.gerado_em.split("-").reverse().join("/")}`}
               value={balanco.saldo}
               tone={balanco.saldo >= 0 ? "positive" : "negative"}
             />

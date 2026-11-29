@@ -5,8 +5,9 @@ import DateRangePicker from "./DateRangePicker";
 import MonthPicker from "./MonthPicker";
 import "./PeriodSelector.css";
 
+/** Intervalo legível em qualquer largura, com avisos de recuperação/validação. */
 export default function PeriodSelector() {
-  const { preset, custom, month, range, setPreset, setCustomRange, setMonth } = usePeriod();
+  const { preset, custom, month, range, notice, setPreset, setCustomRange, setMonth } = usePeriod();
 
   return (
     <div className="period-selector">
@@ -38,6 +39,7 @@ export default function PeriodSelector() {
           onChange={({ de, ate }) => setCustomRange({ start: de, end: ate })}
         />
       )}
+      {notice && <p className="period-notice" role="status">{notice}</p>}
     </div>
   );
 }

@@ -1,3 +1,5 @@
+/** Datas de auditoria são apresentadas no fuso de negócio, não no navegador. */
+import { formatBusinessTimestamp } from '../../data/period';
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../../api/client';
 import { useActiveClient } from '../../context/ClientContext';
@@ -69,7 +71,7 @@ export default function CentralAcessosSecao({icone}) {
    {auditError&&<p className="aj-hint aj-erro" role="alert">{auditError}</p>}
    {!audit&&!auditError&&<p className="aj-hint">Carregando histórico…</p>}
    {audit?.length===0&&<p className="aj-hint">Nenhuma alteração registrada ainda.</p>}
-   <ul className="central-user-list">{audit?.map(a=><li key={a.id}><strong>{{usuario_criado:'Conta criada',acesso_alterado:'Permissões alteradas',redefinicao_enviada:'Redefinição enviada'}[a.acao]||a.acao}</strong><p className="aj-hint">{a.usuario_email} · por {a.ator_email} · {new Date(a.criado_em.replace(' ','T')+'Z').toLocaleString('pt-BR')}</p></li>)}</ul>
+   <ul className="central-user-list">{audit?.map(a=><li key={a.id}><strong>{{usuario_criado:'Conta criada',acesso_alterado:'Permissões alteradas',redefinicao_enviada:'Redefinição enviada'}[a.acao]||a.acao}</strong><p className="aj-hint">{a.usuario_email} · por {a.ator_email} · {formatBusinessTimestamp(a.criado_em, { dateStyle: 'short', timeStyle: 'short' })}</p></li>)}</ul>
   </details>
  </>;
 }

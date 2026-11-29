@@ -11,7 +11,8 @@ const fmt = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" 
 // `context`: texto da 3ª linha quando não há variação pra mostrar (ex.: "Saldo de hoje"),
 // pra todos os cards terem a mesma estrutura rótulo → valor → contexto.
 // `delta.unit` = "p.p." pra métricas que já são % (ex.: Inadimplência).
-export default function StatCard({ label, value, tone = "neutral", format = "currency", icon: Icon, delta, comparisonLabel, invertDeltaColor = false, breakdown, highlight = false, context, hideDot = false }) {
+/** Indicador com ausência de comparação distinta de uma variação zero. */
+export default function StatCard({ label, value, tone = "neutral", format = "currency", icon: Icon, delta, comparisonLabel, comparisonStatus, invertDeltaColor = false, breakdown, highlight = false, context, hideDot = false }) {
   const display = format === "currency" && typeof value === "number" ? fmt.format(value) : value;
   // Sentimento da cor: por padrão "subiu" é bom (verde). Em métricas onde
   // subir é ruim (ex: Saídas), invertDeltaColor inverte só a cor — a seta
@@ -36,7 +37,7 @@ export default function StatCard({ label, value, tone = "neutral", format = "cur
           {delta.unit ? ` ${delta.unit}` : "%"} vs. {comparisonLabel ?? "período anterior"}
         </span>
       )}
-      {!delta && context && <span className="stat-card-delta delta-flat">{context}</span>}
+      {!delta && (comparisonStatus || context) && <span className="stat-card-delta delta-flat">{comparisonStatus || context}</span>}
 
       {breakdown && (
         <div className="stat-card-tooltip" id={`${label}-breakdown`} role="tooltip">

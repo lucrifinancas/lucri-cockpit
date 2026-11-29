@@ -1,4 +1,5 @@
-import { buscarContasAPagar, buscarContasAReceber, buscarCategorias } from "./api.js";
+import { hojeSaoPaulo } from '../utils/periodo.js';
+import { criarOrcamentoLeitura, buscarContasAPagar, buscarContasAReceber, buscarCategorias } from "./api.js";
 import { listarOverridesDespesa } from "../db/categoriaDespesa.js";
 import { idsDeDespesa } from "../utils/despesas.js";
 
@@ -13,11 +14,13 @@ export function ultimosMeses(n, referencia = new Date()) {
 // cron pra cobrir a janela mais larga que o Balanço precisa (título velho
 // em aberto ou já lançado pro futuro), sem repetir a lógica de
 // ultimosMeses (que só olha pra trás).
+/** Meses civis relativos ao mês de negócio em São Paulo, sem backfill. */
 export function mesesEntre(mesesAtras, mesesAFrente, referencia = new Date()) {
+  const [ano, mes] = hojeSaoPaulo(referencia).slice(0, 7).split("-").map(Number);
   const total = mesesAtras + mesesAFrente + 1;
   return Array.from({ length: total }, (_, i) => {
-    const ref = new Date(referencia.getFullYear(), referencia.getMonth() - mesesAtras + i, 1);
-    return `${ref.getFullYear()}-${String(ref.getMonth() + 1).padStart(2, "0")}`;
+    const ref = new Date(Date.UTC(ano, mes - 1 - mesesAtras + i, 1));
+    return `${ref.getUTCFullYear()}-${String(ref.getUTCMonth() + 1).padStart(2, "0")}`;
   });
 }
 
@@ -38,17 +41,19 @@ export function mesesJanelaBalanco(referencia = new Date()) {
 // classificação do /despesas (tipo=DESPESA automático + override do
 // master) e do /historico-mensal antigo (vencida = ainda em aberto e já
 // passou do vencimento hoje).
+/** Só retorna uma fotografia após completar as coleções; não persiste parcial. */
 export async function computarMes(db, accessToken, clienteId, mesChave) {
+  const leitura = criarOrcamentoLeitura();
   const [ano, mesNum] = mesChave.split("-").map(Number);
   const de = `${mesChave}-01`;
-  const ultimoDia = new Date(ano, mesNum, 0).getDate();
+  const ultimoDia = new Date(Date.UTC(ano, mesNum, 0)).getUTCDate();
   const ate = `${mesChave}-${String(ultimoDia).padStart(2, "0")}`;
-  const hojeISO = new Date().toISOString().slice(0, 10);
+  const hojeISO = hojeSaoPaulo();
 
   const [contasAReceber, contasAPagar, categorias, overridesDespesa] = await Promise.all([
-    buscarContasAReceber(accessToken, { de, ate }),
-    buscarContasAPagar(accessToken, { de, ate }),
-    buscarCategorias(accessToken),
+    buscarContasAReceber(accessToken, { de, ate }, leitura),
+    buscarContasAPagar(accessToken, { de, ate }, leitura),
+    buscarCategorias(accessToken, leitura),
     listarOverridesDespesa(db, clienteId),
   ]);
   const categoriaIdsDespesa = idsDeDespesa(categorias.itens, overridesDespesa);

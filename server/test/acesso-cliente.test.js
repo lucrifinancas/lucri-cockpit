@@ -6,7 +6,10 @@ import worker from '../src/index.js';
 const secret = 'segredo-exclusivo-dos-testes-locais';
 const reads = ['home', 'entradas', 'saidas', 'despesas', 'caixa', 'dre', 'balanco', 'historico-mensal', 'maes', 'contas-pagar-maes'];
 
+/** API real com banco simulado; nunca consulta clientes ou serviços reais. */
 async function request(path, { papel = 'cliente', tenant = 7, tokenRole = papel, tokenTenant = tenant, session = true, version = 1, method = 'GET', reports = false } = {}) {
+  const endpoint = path.split("?")[0].split("/").pop();
+  if (["home", "entradas", "saidas", "despesas", "caixa", "dre"].includes(endpoint) && !path.includes("?")) path += "?de=2026-10-01&ate=2026-10-31";
   const queries = [];
   const files = [
     { id: 1, cliente_id: 7, chave_kv: 'pdf-7', nome_arquivo: 'relatório setembro.pdf', referencia: '2026-09', enviado_por_email: 'equipe@example.com' },
@@ -39,7 +42,7 @@ for (const route of reads) {
   test(`cliente lê própria empresa: ${route}`, async () => {
     const { response } = await request(`/7/${route}`);
     // Sem conexão Conta Azul: resposta de domínio, após passar autorização.
-    assert.ok([200, 404].includes(response.status), `status inesperado: ${response.status}`);
+    assert.ok((['dre', 'balanco'].includes(route) ? [403] : [200, 404]).includes(response.status), `status inesperado: ${response.status}`);
     if (response.status === 404) assert.equal((await response.json()).erro, "Cliente ainda não conectou o Conta Azul.");
   });
   test(`cliente não lê outra empresa: ${route}`, async () => {

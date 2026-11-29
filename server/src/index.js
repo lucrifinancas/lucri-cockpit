@@ -6,17 +6,18 @@ import { clientesRoutes } from "./routes/clientes.js";
 import { contaazulOnboardingRoutes } from "./routes/contaazulOnboarding.js";
 import { homeRoutes } from "./routes/home.js";
 import { financeiroRoutes } from "./routes/financeiro.js";
-import { ContaAzulDesconectadaError } from "./contaazul/errors.js";
+import { ContaAzulDesconectadaError, ContaAzulIntegridadeError } from "./contaazul/errors.js";
+import { PeriodoInvalidoError } from './utils/periodo.js';
+import { diagnosticoDoErro } from './utils/diagnostico.js';
 import { recalcularHistoricoPendente } from "./cron/historico.js";
 import { origemPermitida } from "./auth/origem.js";
 import { bloquearCsrf } from "./middleware/csrf.js";
 import { observarRequisicao } from "./middleware/observabilidade.js";
 import { registrosRoutes, auditoriaRoutes } from "./routes/registros.js";
 import { limparRegistros } from "./db/registros.js";
+import { limparLimitesAntigos } from './db/limiteTaxa.js';
 import { perfisRoutes } from './routes/perfis.js';
 import { centralAcessosRoutes } from './routes/centralAcessos.js';
-
-import { handleMcp, config as mcpConfig, resourceMetadata } from "./routes/mcpRelatorios.js";
 
 const app = new Hono();
 app.use('*', observarRequisicao);
@@ -25,6 +26,12 @@ app.use('*', observarRequisicao);
 // vira uma resposta clara (409), em vez de um 500 genérico que o front não
 // consegue diferenciar de um bug qualquer.
 app.onError((erro, c) => {
+  if (erro instanceof PeriodoInvalidoError) return c.json({ erro: erro.message, codigo: erro.codigo, request_id: c.get('requestId') }, erro.status);
+  c.set('detalhesErro', { diagnostico: diagnosticoDoErro(erro) });
+  if (erro instanceof ContaAzulIntegridadeError) {
+    c.set('codigoErro', 'CONTA_AZUL_RESPOSTA_INCOMPLETA');
+    return c.json({ erro: erro.message, codigo: 'CONTA_AZUL_RESPOSTA_INCOMPLETA', integridade: erro.integridade, request_id: c.get('requestId') }, 502);
+  }
   if (erro instanceof ContaAzulDesconectadaError) {
     c.set('codigoErro', 'CONTA_AZUL_DESCONECTADA');
     return c.json({ erro: "conta_azul_desconectada", request_id: c.get('requestId') }, 409);
@@ -53,13 +60,6 @@ app.use(
 // rodar. Esta camada extra bloqueia a escrita em si (POST/PUT/PATCH/DELETE)
 // vinda de fora da lista de origens permitidas. Ver
 // RELATORIO-SEGURANCA-2026-09-24.md, achado 1.
-// MCP usa Bearer OAuth, nunca cookies. Rotas próprias antes do CSRF do navegador.
-app.all("/mcp", (c) => handleMcp(c.req.raw, c.env));
-app.get("/.well-known/oauth-protected-resource/mcp", (c) => {
-  const cfg = mcpConfig(c.env);
-  c.header("Cache-Control", "no-store");
-  return cfg ? c.json(resourceMetadata(cfg)) : c.json({ erro: "Integração indisponível." }, 404);
-});
 app.use("*", bloquearCsrf);
 
 app.get("/api/health", (c) => {
@@ -78,12 +78,22 @@ app.route('/api', perfisRoutes);
 app.route('/api/central-acessos', centralAcessosRoutes);
 
 export default {
-  fetch: app.fetch,
+  /** Rotas MCP isoladas; desligadas por padrão e sem enfraquecer CSRF/CORS do Cockpit. */
+  async fetch(request, env, ctx) {
+    const path = new URL(request.url).pathname;
+    if (path === '/mcp' || path.startsWith('/oauth/') || path.startsWith('/.well-known/oauth-')) {
+      if (env.MCP_ENABLED !== 'true') return Response.json({erro:'Integração indisponível.'},{status:404});
+      const { dispatchMcp } = await import('./mcp/oauth.js');
+      return dispatchMcp(request, env, ctx);
+    }
+    return app.fetch(request, env, ctx);
+  },
   // Recalcula histórico mensal pendente em fatias pequenas (ver
   // cron/historico.js e o schedule em wrangler.toml) — não bloqueia
   // requisições HTTP, roda em paralelo via waitUntil.
   scheduled(event, env, ctx) {
     ctx.waitUntil(recalcularHistoricoPendente(env));
     ctx.waitUntil(limparRegistros(env.DB));
+    ctx.waitUntil(limparLimitesAntigos(env.DB));
   },
 };

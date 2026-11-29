@@ -65,12 +65,12 @@
   box-shadow: inset 0 0 0 1px var(--cta);
 }
 
+/* Segue a coluna fluida; o limite externo já é definido pelo app-content. */
 .aj-conteudo {
   display: flex;
   flex-direction: column;
   gap: 16px;
   min-width: 0;
-  max-width: 920px;
 }
 
 /* ---------- cabeçalho da seção ---------- */
@@ -1055,3 +1055,21 @@
 .aj-access-person > .client-avatar { flex: none; }
 .aj-profile-form > .aj-perfil-topo, .aj-profile-form > .aj-hint { grid-column: 1 / -1; }
 .aj-pessoa.aj-access-person > .client-avatar { flex: 0 0 auto; }
+
+/* Ação de cadastro de grupos padrão: texto quebra sem alargar a coluna no celular. */
+.aj-padroes { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.aj-padroes .aj-btn-util { min-height: 44px; gap: 8px; max-width: 100%; white-space: normal; }
+.aj-padroes .aj-hint { margin: 8px 0 0; }
+
+/* Prévia de importação: rolagem restrita à tabela, com controles acessíveis no celular. */
+.aj-importar { min-width: 0; }
+.aj-importar > .aj-btn-util { min-height: 44px; gap: 8px; white-space: normal; }
+.aj-importar-previa h3 { margin: 0 0 12px; }
+.aj-importar-tabela { max-height: 440px; overflow: auto; margin: 16px 0; border: 1px solid var(--border-subtle); border-radius: 12px; }
+.aj-importar-tabela table { width: 100%; border-collapse: collapse; min-width: 620px; font-size: 13px; }
+.aj-importar-tabela th, .aj-importar-tabela td { padding: 12px; text-align: left; border-bottom: 1px solid var(--border-subtle); }
+.aj-importar-tabela th { background: var(--bg-panel); position: sticky; top: 0; }
+.aj-importar-tabela small { display: block; margin-top: 4px; color: var(--text-secondary); }
+.aj-importar-tabela input { width: 20px; height: 20px; accent-color: var(--cta); }
+.aj-importar-acoes { display: flex; flex-wrap: wrap; gap: 12px; }
+.aj-importar-acoes button { min-height: 44px; max-width: 100%; white-space: normal; }

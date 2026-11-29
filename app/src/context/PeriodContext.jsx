@@ -1,4 +1,5 @@
-import { todayISO, resolveRange } from "../data/period";
+import { todayISO, resolveRange, rangeProblem } from "../data/period";
+import { PERIOD_STORAGE_KEY, readPeriodPreference } from '../data/periodPreference';
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 // Seletor de período — versão funcional simplificada do padrão já usado no
@@ -7,10 +8,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 // usam DateRangePicker/MonthPicker (mesmo desenho do calendário do
 // dashboard social), não os <input type="date"/"month"> nativos.
 
-const STORAGE_KEY = "lucri-dash.period";
-
 export const PRESETS = [
-  { id: "todos", label: "Todos os dados" },
   { id: "7d", label: "Últimos 7 dias" },
   { id: "14d", label: "Últimos 14 dias" },
   { id: "30d", label: "Últimos 30 dias" },
@@ -25,43 +23,51 @@ function currentMonthValue() {
 
 const PeriodContext = createContext(null);
 
+/** Mantém sempre um intervalo válido; storage inválido não derruba a sessão. */
 export function PeriodProvider({ children }) {
-  const [state, setState] = useState(() => {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    return parsed ?? { preset: "mes", custom: { start: null, end: null }, month: currentMonthValue() };
-  });
+  const [initial] = useState(() => readPeriodPreference());
+  const [state, setState] = useState(initial.state);
+  const [notice, setNotice] = useState(initial.notice);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    try { localStorage.setItem(PERIOD_STORAGE_KEY, JSON.stringify(state)); }
+    catch { setNotice('O período funciona nesta sessão, mas não foi possível salvá-lo neste navegador.'); }
   }, [state]);
 
   const range = useMemo(() => resolveRange(state.preset, state.custom, state.month), [state]);
 
+  /** Ao entrar em Personalizado, parte do intervalo atual até aplicar outro. */
   function setPreset(preset) {
-    setState((prev) => ({ ...prev, preset }));
+    if (!PRESETS.some(p => p.id === preset)) return;
+    setNotice(null);
+    setState((prev) => ({ ...prev, preset, custom: preset === 'custom' && rangeProblem(prev.custom) ? range : prev.custom }));
   }
 
+  /** Não dispara consulta truncada ou inválida; preserva a seleção anterior. */
   function setCustomRange(custom) {
+    const problem = rangeProblem(custom);
+    if (problem) { setNotice(`${problem} O período anterior foi mantido.`); return; }
+    setNotice(null);
     setState((prev) => ({ ...prev, preset: "custom", custom }));
   }
 
+  /** Só aceita mês real que possa ser convertido em par explícito. */
   function setMonth(month) {
+    if (rangeProblem(resolveRange('mes-especifico', null, month))) return;
+    setNotice(null);
     setState((prev) => ({ ...prev, preset: "mes-especifico", month }));
   }
 
-  const value = useMemo(
-    () => ({
+  const value = {
       preset: state.preset,
       custom: state.custom,
       month: state.month ?? currentMonthValue(),
       range,
+      notice,
       setPreset,
       setCustomRange,
       setMonth,
-    }),
-    [state, range]
-  );
+  };
 
   return <PeriodContext.Provider value={value}>{children}</PeriodContext.Provider>;
 }

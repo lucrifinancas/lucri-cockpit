@@ -13,4 +13,9 @@
 .period-range {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
+
+/* Aviso ocupa a linha inteira, sem esconder intervalo ou calendário. */
+.period-notice { flex-basis: 100%; margin: 0; max-width: 65ch; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }

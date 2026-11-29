@@ -19,7 +19,6 @@ import { useActiveClient } from "../context/ClientContext";
 import { useLocalProfile } from "../hooks/useLocalProfile";
 import PeriodSelector from "../components/PeriodSelector";
 import ClientAvatar from "../components/ClientAvatar";
-import GlobalSearch from "../components/GlobalSearch";
 import AssistedAccess from "../components/AssistedAccess";
 import "./AppLayout.css";
 
@@ -32,6 +31,7 @@ const NAV_ITEMS = [
   { to: "/relatorios", label: "Relatórios", icon: FileText },
 ];
 
+/** Navegação e contexto; a busca única pertence ao workspace de lançamentos. */
 export default function AppLayout() {
   const { pathname, search } = useLocation();
   const central = pathname === "/ajustes" && new URLSearchParams(search).get("secao") === "central-acessos";
@@ -145,7 +145,6 @@ export default function AppLayout() {
           </div>
         </div>
         {clientsError && <span role="alert">Não foi possível identificar a empresa. Atualize a página para tentar novamente.</span>}
-        {["/entradas", "/saidas"].includes(pathname) && <GlobalSearch />}
         <div className="context-period">
           <span className="context-label">Período de análise</span>
           {pathname === "/balanco" ? <span>Posição atual</span> : pathname === "/relatorios" ? <span>Todos os relatórios da empresa</span> : <PeriodSelector />}

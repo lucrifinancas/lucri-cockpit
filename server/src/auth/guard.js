@@ -33,3 +33,11 @@ export function exigirLeituraCliente(parametro = "clienteId") {
     });
   };
 }
+
+/** Executar após o guard de empresa; só a identidade efetiva interna é aceita. */
+export async function exigirRelatorioInterno(c, next) {
+  if (!['master', 'analista'].includes(c.get('usuario')?.papel)) {
+    return c.json({ erro: 'Este relatório ainda não está disponível para clientes.', codigo: 'RELATORIO_FINANCEIRO_INDISPONIVEL' }, 403);
+  }
+  return next();
+}

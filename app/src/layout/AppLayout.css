@@ -289,7 +289,7 @@
     margin-top: 20px;
     padding: 0 16px 18px;
     display: grid;
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 12px;
   }

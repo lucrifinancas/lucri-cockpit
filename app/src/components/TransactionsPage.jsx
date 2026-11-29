@@ -24,6 +24,7 @@ export default function TransactionsPage({ kind }) {
   return <Workspace key={`${kind}-${activeClientId}`} data={data} kind={kind} title={title} />;
 }
 
+/** Filtros e única busca da página, com valores originais dos títulos. */
 function Workspace({ data, kind, title }) {
   const [params, setParams] = useSearchParams();
   const expensesOnly = kind === "saida" && params.get("visao") === "despesas";
@@ -72,7 +73,7 @@ function Workspace({ data, kind, title }) {
       <section className="transactions-panel" aria-label={`Consulta de ${title.toLowerCase()}`}>
         <div className="transactions-filters">
           <div><span className="transactions-label">Vencimento</span><strong>{formatRange(data.range)}</strong><small>Altere o período no topo do painel</small></div>
-          <label>Pesquisar no período<input type="search" value={search} placeholder="Descrição, categoria ou pessoa" onChange={(event) => updateParam("busca", event.target.value)} /></label>
+          <label>Buscar lançamentos<input type="search" value={search} placeholder="Descrição, categoria ou pessoa" onChange={(event) => updateParam("busca", event.target.value)} /></label>
           <label>Categoria<select aria-label="Categoria" value={category} onChange={(event) => updateParam("categoria", event.target.value)}><option value="">Todas</option>{options("categoria_original").map((value) => <option key={value}>{value}</option>)}</select></label>
           <label>{kind === "entrada" ? "Cliente" : "Fornecedor"}<select aria-label={kind === "entrada" ? "Cliente" : "Fornecedor"} value={counterpart} onChange={(event) => updateParam("pessoa", event.target.value)}><option value="">Todos</option>{options("contraparte").map((value) => <option key={value}>{value}</option>)}</select></label>
           {(search || category || counterpart || filter !== "todos") && <button type="button" className="transaction-button" onClick={() => updateParams({ busca: null, categoria: null, pessoa: null, situacao: null })}>Limpar filtros</button>}
@@ -91,7 +92,7 @@ function Workspace({ data, kind, title }) {
         </div>
         <div className="data-table-pagination"><label>Por página <select aria-label="Registros por página" value={pageSize} onChange={(event) => updateParam("porPagina", event.target.value)}>{[10, 25, 50].map((value) => <option key={value}>{value}</option>)}</select></label><nav aria-label="Paginação dos lançamentos"><button type="button" disabled={page.current === 1} onClick={() => setPagination({ key: pageKey, page: page.current - 1 })}>Anterior</button><span>Página {page.current} de {page.pages}</span><button type="button" disabled={page.current === page.pages} onClick={() => setPagination({ key: pageKey, page: page.current + 1 })}>Próximo</button></nav></div>
       </section>
-      <p className="section-empty">Os totais acompanham os filtros de busca, categoria e pessoa. Vencidos, hoje e a vencer somam o valor em aberto; recebidos/pagos somam os valores liquidados dos títulos com vencimento no período.</p>
+      <p className="section-empty">Os totais acompanham os filtros de busca, categoria e pessoa. Vencidos, hoje e a vencer somam o valor em aberto; recebidos/pagos somam os valores pagos acumulados dos títulos com vencimento no período.</p>
       {detail && <TransactionDetail item={detail} kind={kind} status={statusLabel(detail, kind)} onClose={() => setSelected(null)} />}
     </div>
   );

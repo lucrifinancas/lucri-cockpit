@@ -3,6 +3,7 @@ import { exigirLeituraCliente } from "../auth/guard.js";
 import { obterAccessTokenValido } from "../contaazul/tokenManager.js";
 import { resolverPeriodo } from "../utils/periodo.js";
 import {
+  criarOrcamentoLeitura,
   buscarContasAPagar,
   buscarContasAReceber,
   buscarContasBancarias,
@@ -13,7 +14,9 @@ export const homeRoutes = new Hono();
 
 homeRoutes.get("/:clienteId/home", exigirLeituraCliente(), async (c) => {
   const clienteId = Number(c.req.param("clienteId"));
-  const { de, ate } = resolverPeriodo(c);
+  const periodo = resolverPeriodo(c);
+  const { de, ate } = periodo;
+  const leitura = criarOrcamentoLeitura();
 
   const accessToken = await obterAccessTokenValido(c.env.DB, c.env, clienteId);
   if (!accessToken) {
@@ -21,9 +24,9 @@ homeRoutes.get("/:clienteId/home", exigirLeituraCliente(), async (c) => {
   }
 
   const [contasAPagar, contasAReceber, contasBancarias] = await Promise.all([
-    buscarContasAPagar(accessToken, { de, ate }),
-    buscarContasAReceber(accessToken, { de, ate }),
-    buscarContasBancarias(accessToken),
+    buscarContasAPagar(accessToken, { de, ate }, leitura),
+    buscarContasAReceber(accessToken, { de, ate }, leitura),
+    buscarContasBancarias(accessToken, leitura),
   ]);
 
   // Só contas ativas — o Conta Azul mantém conta desativada (ex: Asaas)
@@ -39,14 +42,15 @@ homeRoutes.get("/:clienteId/home", exigirLeituraCliente(), async (c) => {
       agencia: conta.agencia,
       numero: conta.numero,
       tipo: conta.tipo,
-      saldo: await buscarSaldoConta(accessToken, conta.id),
+      saldo: await buscarSaldoConta(accessToken, conta.id, leitura),
     }))
   );
 
   const saldoTotal = contasComSaldo.reduce((soma, conta) => soma + conta.saldo, 0);
 
   return c.json({
-    periodo: { de, ate },
+    periodo,
+    integridade: { estado: "completa" },
     contas_a_pagar: contasAPagar.totais,
     contas_a_receber: contasAReceber.totais,
     contas_bancarias: contasComSaldo,

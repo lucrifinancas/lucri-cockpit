@@ -12,6 +12,7 @@ function pct(value, total) {
 // `rows`: { label, value, color, children? }. Uma linha com `children`
 // ({ label, value }[]) vira expansível — usado nas despesas, onde a linha é a
 // categoria-mãe e os filhos são as despesas dentro dela.
+/** Distribuição pelos valores brutos da lista, nunca pelo agregado ajustado. */
 export default function EntradasSummaryTable({ rows, total, totalLabel = "Total" }) {
   const [abertas, setAbertas] = useState(() => new Set());
 
@@ -76,7 +77,7 @@ export default function EntradasSummaryTable({ rows, total, totalLabel = "Total"
           <tr className="total-row">
             <td>{totalLabel}</td>
             <td className="num">{fmt.format(total)}</td>
-            <td className="num">100.0%</td>
+            <td className="num">{total > 0 ? '100,0%' : '—'}</td>
           </tr>
         </tbody>
       </table>

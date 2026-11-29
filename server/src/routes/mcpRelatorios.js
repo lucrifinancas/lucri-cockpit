@@ -1,225 +1,86 @@
-// Integração MCP privada, somente leitura, para relatórios.
-// Desabilitada até que um servidor OAuth compatível e os vínculos sejam configurados.
-import { buscarClientePorId } from "../db/clientes.js";
-import { buscarUsuarioPorId } from "../db/usuarios.js";
-import { obterAccessTokenValido } from "../contaazul/tokenManager.js";
-import { computarMes } from "../contaazul/historico.js";
-import { buscarContasAPagar, buscarContasAReceber, buscarCategorias } from "../contaazul/api.js";
-import { normalizarLancamento } from "../contaazul/normalizar.js";
-import { listarOverridesDespesa, listarMaesPorCategoria } from "../db/categoriaDespesa.js";
-import { listarMaesPorCategoriaReceita } from "../db/categoriaReceita.js";
-import { classificarDespesas, idsDeDespesa } from "../utils/despesas.js";
+import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
+import * as z from 'zod';
+import { dentroDoLimite } from '../db/limiteTaxa.js';
+import { config, SCOPE } from '../mcp/config.js';
+import { execute } from '../mcp/data.js';
+export { config, allowedClients } from '../mcp/config.js';
+export { monthKeys } from '../mcp/data.js';
 
-const SCOPE = "relatorios:read";
-const VERSIONS = ["2025-03-26", "2025-06-18", "2025-11-25"];
-const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
-const POS_ID = { type: "integer", minimum: 1 };
-const MES = { type: "string", pattern: "^\\d{4}-(0[1-9]|1[0-2])$" };
-const schema = (properties, required = Object.keys(properties)) => ({
-  type: "object", properties, required, additionalProperties: false,
-});
-const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
-const securitySchemes = [{ type: "oauth2", scopes: [SCOPE] }];
-export const tools = [
-  { name: "listar_clientes_autorizados", description: "Lista somente empresas autorizadas para este usuário e conector.", inputSchema: schema({}), annotations: readOnly },
-  { name: "consultar_resumo_mensal", description: "Consulta valores pagos de títulos com vencimento no mês, despesas classificadas e abertos. Não representa caixa por data de liquidação.", inputSchema: schema({ cliente_id: POS_ID, mes: MES }), annotations: readOnly },
-  { name: "consultar_historico_mensal", description: "Histórico calculado pelo Cockpit até o mês final escolhido, com data da atualização; meses ausentes são nulos.", inputSchema: schema({ cliente_id: POS_ID, mes_final: MES, meses: { type: "integer", minimum: 1, maximum: 24 } }), annotations: readOnly },
-  { name: "consultar_categorias_mensais", description: "Recebimentos e despesas classificadas por mãe e categoria original; agregados sem nomes de contrapartes. Filtro por vencimento.", inputSchema: schema({ cliente_id: POS_ID, mes: MES }), annotations: readOnly },
-].map(tool => ({ ...tool, securitySchemes, _meta: { securitySchemes } }));
-const notes = [
-  "Filtro por vencimento, não pela data efetiva de liquidação ou competência.",
-  "Valores pagos e em aberto refletem a consulta/recálculo, não uma fotografia imutável do fechamento.",
-  "Somente a primeira categoria de cada título é usada; resultado gerencial = receitas menos despesas classificadas.",
-  "Não utilizar como saldo bancário histórico, faturamento de vendas ou DRE contábil.",
+const id = z.number().int().positive().safe().describe('ID da empresa retornado por listar_clientes_autorizados.');
+const mes = z.string().regex(/^(20\d{2})-(0[1-9]|1[0-2])$/).describe('Mês civil AAAA-MM; títulos filtrados por vencimento.');
+const monthly = { cliente_id: id, mes };
+/** Contratos exclusivamente de leitura, sem ferramentas de escrita ou execução arbitrária. */
+export const definitions = [
+  ['listar_clientes_autorizados', 'Lista apenas empresas autorizadas para o usuário e esta conexão.', z.strictObject({})],
+  ['consultar_resumo_mensal', 'Valores pagos acumulados de títulos com vencimento no mês; não representa liquidações no mês.', z.strictObject(monthly)],
+  ['consultar_historico_mensal', 'Histórico já calculado pelo Cockpit; meses ausentes retornam null, nunca zero inventado.', z.strictObject({cliente_id: id, mes_final: mes, meses: z.number().int().min(1).max(24)})],
+  ['consultar_categorias_mensais', 'Recebimentos e despesas classificados por categoria principal e original, sem contrapartes. Vencimento.', z.strictObject(monthly)],
+  ['consultar_contas_mensais', 'Títulos a pagar/receber por vencimento, totais e paginação; valores pagos são acumulados. Sem nomes de pessoas.', z.strictObject({...monthly, tipo:z.enum(['pagar','receber']), offset:z.number().int().min(0).max(2000).default(0), limite:z.number().int().min(1).max(100).default(50)})],
+  ['consultar_saldos_atuais', 'Saldo observado agora das contas ativas, sem números de agência/conta. Não é fechamento histórico.', z.strictObject({cliente_id:id})],
+  ['consultar_dre_gerencial', 'DRE gerencial por vencimento e valores pagos acumulados, não homologada contabilmente. Exclusiva da equipe e opt-in.', z.strictObject(monthly)],
+  ['search', 'Pesquisa documentos financeiros de empresas autorizadas. Inclua o mês AAAA-MM e opcionalmente o nome da empresa.', z.strictObject({query:z.string().min(1).max(200)})],
+  ['fetch', 'Obtém o relatório mensal gerencial indicado por um ID devolvido por search, com ressalvas de origem e período.', z.strictObject({id:z.string().regex(/^relatorio\/[1-9]\d*\/20\d{2}-(0[1-9]|1[0-2])$/)})],
 ];
-const json = (body, status = 200, headers = {}) => Response.json(body, {
-  status, headers: { "Cache-Control": "no-store", ...headers },
-});
-const validId = (id) => Number.isSafeInteger(id) && id > 0;
-const validMonth = (m) => typeof m === "string" && MONTH.test(m) && Number(m.slice(0, 4)) >= 2000 && Number(m.slice(0, 4)) <= 2099;
-const httpsUrl = (value) => {
-  try { const u = new URL(value); return u.protocol === "https:" && !u.username && !u.password && !u.hash; }
-  catch { return false; }
+
+/** Esquemas de saída verificáveis, incluindo ausência explícita de histórico. */
+const outputSchemas = {
+  listar_clientes_autorizados:z.object({clientes:z.array(z.object({id:z.number().int(),nome:z.string()}))}),
+  search:z.object({results:z.array(z.object({id:z.string(),title:z.string(),url:z.url()}))}),
+  fetch:z.object({id:z.string(),title:z.string(),url:z.url(),text:z.string(),metadata:z.record(z.string(),z.unknown())}),
+  consultar_resumo_mensal:z.object({receitas_pagas:z.number(),despesas_classificadas_pagas:z.number(),resultado_gerencial:z.number(),receber_aberto:z.number(),pagar_aberto:z.number(),base_temporal:z.literal('vencimento')}).passthrough(),
+  consultar_historico_mensal:z.object({meses:z.array(z.object({mes:z.string(),disponivel:z.boolean(),receitas:z.number().nullable(),despesas:z.number().nullable(),resultado:z.number().nullable(),vencidas:z.number().nullable(),atualizado_em:z.string().nullable()}))}).passthrough(),
+  consultar_categorias_mensais:z.object({receitas_por_categoria:z.array(z.object({mae:z.string(),categoria:z.string(),valor_pago:z.number()})),despesas_por_categoria:z.array(z.object({mae:z.string(),categoria:z.string(),valor_pago:z.number()}))}).passthrough(),
+  consultar_contas_mensais:z.object({itens:z.array(z.object({id:z.string(),valor:z.number(),valor_pago:z.number(),valor_em_aberto:z.number()}).passthrough()),itens_totais:z.number().int(),proximo_offset:z.number().int().nullable()}).passthrough(),
+  consultar_saldos_atuais:z.object({contas:z.array(z.object({id:z.string(),nome:z.string(),saldo_atual:z.number()}).passthrough()),saldo_consolidado_atual:z.number(),saldos_historicos_disponiveis:z.literal(false)}).passthrough(),
+  consultar_dre_gerencial:z.object({linhas:z.array(z.object({descricao:z.string(),valor:z.number()}).passthrough()),resultado_final:z.number(),homologacao_contabil:z.literal(false)}).passthrough(),
 };
-export function config(env) {
-  if (env.MCP_ENABLED !== "true") return null;
-  const { MCP_RESOURCE_URL: resource, MCP_OAUTH_ISSUER: issuer, MCP_INTROSPECTION_URL: introspection,
-    MCP_INTROSPECTION_CLIENT_ID: clientId, MCP_INTROSPECTION_CLIENT_SECRET: secret, MCP_GRANTS_JSON: raw } = env;
-  if (![resource, issuer, introspection].every(httpsUrl) || !clientId || !secret || !raw) return null;
-  if (new URL(resource).pathname !== "/mcp" || new URL(resource).search) return null;
-  let grants;
-  try { grants = JSON.parse(raw); } catch { return null; }
-  if (!Array.isArray(grants) || !grants.length || grants.length > 200) return null;
-  if (!grants.every(g => g && typeof g.sub === "string" && g.sub && validId(g.usuario_id) &&
-      validId(g.sessao_versao) && Array.isArray(g.clientes) && g.clientes.length && g.clientes.length <= 100 && g.clientes.every(validId))) return null;
-  if (new Set(grants.map(g => g.sub)).size !== grants.length) return null;
-  return { resource, issuer, introspection, clientId, secret, grants };
-}
-export function resourceMetadata(cfg) {
-  return { resource: cfg.resource, authorization_servers: [cfg.issuer], scopes_supported: [SCOPE], bearer_methods_supported: ["header"] };
-}
-export function validTokenClaims(t, cfg, now = Date.now() / 1000) {
-  return t?.active === true && t.iss === cfg.issuer && typeof t.sub === "string" &&
-    (Array.isArray(t.aud) ? t.aud.includes(cfg.resource) : t.aud === cfg.resource) &&
-    typeof t.exp === "number" && Number.isFinite(t.exp) && t.exp > now &&
-    typeof t.scope === "string" && t.scope.split(/\s+/).includes(SCOPE);
-}
-export function allowedClients(grant, user) {
-  if (!grant || !user || user.ativo !== 1 || user.id !== grant.usuario_id || user.sessao_versao !== grant.sessao_versao) return [];
-  if (user.papel === "cliente") return grant.clientes.filter(id => id === user.cliente_id);
-  if (!["master", "analista"].includes(user.papel)) return [];
-  return [...new Set(grant.clientes)];
-}
-async function authenticate(req, env, cfg) {
-  const m = /^Bearer ([^\s]+)$/i.exec(req.headers.get("Authorization") || "");
-  if (!m || m[1].length > 8192) return null;
-  // Não repassar cookies, tokens do Conta Azul ou credenciais do Cockpit.
-  const res = await fetch(cfg.introspection, {
-    method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
-    headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" },
-    body: new URLSearchParams({ token: m[1], token_type_hint: "access_token", client_id: cfg.clientId, client_secret: cfg.secret }),
-  });
-  if (res.status >= 500 || res.status === 429) throw new Error("oauth_indisponivel");
-  if (!res.ok) return null;
-  const claims = await res.json();
-  if (!validTokenClaims(claims, cfg)) return null;
-  const grant = cfg.grants.find(g => g.sub === claims.sub);
-  if (!grant) return null;
-  const user = await buscarUsuarioPorId(env.DB, grant.usuario_id);
-  const clientes = allowedClients(grant, user);
-  return clientes.length ? { clientes } : null;
-}
-function monthRange(m) {
-  const [y, n] = m.split("-").map(Number);
-  return { de: m + "-01", ate: m + "-" + String(new Date(Date.UTC(y, n, 0)).getUTCDate()).padStart(2, "0") };
-}
-export function monthKeys(final, count) {
-  const [y, n] = final.split("-").map(Number);
-  return Array.from({ length: count }, (_, i) => {
-    const d = new Date(Date.UTC(y, n - count + i, 1));
-    return d.toISOString().slice(0, 7);
-  });
-}
-export function validateArgs(name, a) {
-  if (!a || typeof a !== "object" || Array.isArray(a)) return false;
-  const tool = tools.find(t => t.name === name);
-  if (!tool || Object.keys(a).some(k => !Object.hasOwn(tool.inputSchema.properties, k))) return false;
-  if (name === "listar_clientes_autorizados") return Object.keys(a).length === 0;
-  if (!validId(a.cliente_id)) return false;
-  return name === "consultar_historico_mensal"
-    ? validMonth(a.mes_final) && Number.isInteger(a.meses) && a.meses >= 1 && a.meses <= 24
-    : validMonth(a.mes);
-}
-function aggregate(rows, subcategory) {
-  const groups = new Map();
-  for (const r of rows) {
-    const mae = r.mae ?? "Sem mãe", categoria = r[subcategory] ?? "Sem categoria";
-    const key = JSON.stringify([mae, categoria]);
-    const val = r.valor_pago;
-    if (typeof val !== "number" || !Number.isFinite(val)) throw new Error("valor_invalido");
-    const entry = groups.get(key) ?? { mae, categoria, valor_pago: 0 };
-    entry.valor_pago += val;
-    groups.set(key, entry);
+
+/** Validação compartilhada com os testes, derivada dos mesmos contratos usados pelo SDK. */
+export function validateArgs(name, args) { return Boolean(definitions.find(d=>d[0]===name)?.[2].safeParse(args).success); }
+
+/** IDs de documentos são referências, nunca permissões; o fetch repete a autorização por empresa. */
+async function readTool(name, args, env, identity, reader) {
+  if (name === 'search') {
+    const month = args.query.match(/\b20\d{2}-(?:0[1-9]|1[0-2])\b/)?.[0];
+    if (!month) throw new Error('periodo_necessario');
+    const term = args.query.replace(month,'').trim().toLocaleLowerCase('pt-BR');
+    const {clientes} = await reader('listar_clientes_autorizados',{},env,identity);
+    return {results:clientes.filter(c=>!term||c.nome.toLocaleLowerCase('pt-BR').includes(term)).map(c=>({id:`relatorio/${c.id}/${month}`,title:`${c.nome} · ${month} · Relatório gerencial por vencimento`,url:`${env.APP_URL}/?cliente=${c.id}`}))};
   }
-  return [...groups.values()].sort((a, b) => b.valor_pago - a.valor_pago);
+  if (name === 'fetch') {
+    const [,client,month] = args.id.split('/');
+    if (!identity.clientes.includes(Number(client))) throw new Error('sem_acesso');
+    const report = await reader('consultar_resumo_mensal',{cliente_id:Number(client),mes:month},env,identity);
+    return {id:args.id,title:`${report.cliente.nome} · ${month}`,url:`${env.APP_URL}/?cliente=${client}`,text:JSON.stringify(report),metadata:{base_temporal:'vencimento',fuso:'America/Sao_Paulo'}};
+  }
+  if (name !== 'listar_clientes_autorizados' && !identity.clientes.includes(args.cliente_id)) throw new Error('sem_acesso');
+  return reader(name,args,env,identity);
 }
-async function execute(name, a, env, identity) {
-  if (name === "listar_clientes_autorizados") {
-    const placeholders = identity.clientes.map(() => "?").join(",");
-    const { results } = await env.DB.prepare("SELECT id, nome FROM clientes WHERE id IN (" + placeholders + ") ORDER BY nome").bind(...identity.clientes).all();
-    return { clientes: results.filter(Boolean).map(({ id, nome }) => ({ id, nome })) };
-  }
-  if (!identity.clientes.includes(a.cliente_id)) throw new Error("sem_acesso");
-  const cliente = await buscarClientePorId(env.DB, a.cliente_id);
-  if (!cliente) throw new Error("sem_acesso");
-  const base = { cliente: { id: cliente.id, nome: cliente.nome }, origem: "Lucri Cockpit", consultado_em: new Date().toISOString(), ressalvas: notes };
-  if (name === "consultar_historico_mensal") {
-    const keys = monthKeys(a.mes_final, a.meses);
-    const { results } = await env.DB.prepare("SELECT mes, receitas, despesas, vencidas, atualizado_em FROM historico_mensal WHERE cliente_id = ? AND mes IN (" + keys.map(() => "?").join(",") + ")").bind(cliente.id, ...keys).all();
-    const byMonth = new Map(results.map(r => [r.mes, r]));
-    return { ...base, meses: keys.map(m => {
-      const r = byMonth.get(m);
-      return r ? { ...r, disponivel: true, resultado: r.receitas - r.despesas }
-        : { mes: m, disponivel: false, receitas: null, despesas: null, resultado: null, vencidas: null, atualizado_em: null };
-    }) };
-  }
-  const token = await obterAccessTokenValido(env.DB, env, cliente.id);
-  if (!token) throw new Error("conta_azul_indisponivel");
-  const periodo = monthRange(a.mes);
-  if (name === "consultar_resumo_mensal") {
-    const r = await computarMes(env.DB, token, cliente.id, a.mes);
-    return { ...base, periodo, base_temporal: "vencimento", receitas_pagas: r.receitas, despesas_classificadas_pagas: r.despesas,
-      resultado_gerencial: r.receitas - r.despesas, recebiveis_vencidos_na_consulta: r.vencidas,
-      receber_aberto: r.receberAberto, pagar_aberto: r.pagarAberto };
-  }
-  const [pagar, receber, cats, overrides, maesD, maesR] = await Promise.all([
-    buscarContasAPagar(token, periodo), buscarContasAReceber(token, periodo), buscarCategorias(token),
-    listarOverridesDespesa(env.DB, cliente.id), listarMaesPorCategoria(env.DB, cliente.id), listarMaesPorCategoriaReceita(env.DB, cliente.id),
-  ]);
-  const receitas = receber.itens.map(i => {
-    const r = normalizarLancamento(i, "entrada");
-    return { ...r, mae: maesR.get(r.categoria_id)?.mae_nome ?? null };
-  });
-  const despesas = classificarDespesas(pagar.itens.map(i => normalizarLancamento(i, "saida")), idsDeDespesa(cats.itens, overrides), maesD);
-  return { ...base, periodo, base_temporal: "vencimento", receitas_por_categoria: aggregate(receitas, "categoria"), despesas_por_categoria: aggregate(despesas, "subcategoria") };
-}
-const rpc = (id, result) => json({ jsonrpc: "2.0", id, result });
-const err = (id, code, message) => json({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
-export async function handleMcp(req, env, dependencies = {}) {
+
+/** Transporte oficial stateless, compatível com MCP 2025 e 2026; recebe apenas identidade já validada pelo OAuth. */
+export async function handleMcp(req, env, identity, dependencies = {}) {
   const cfg = config(env);
-  if (!cfg) return json({ erro: "Integração indisponível." }, 404);
-  const origin = req.headers.get("Origin");
-  if (origin && origin !== "https://chatgpt.com") return json({ erro: "Origem não permitida." }, 403);
-  if (req.method !== "POST") return json({ erro: "Método não suportado." }, 405, { Allow: "POST" });
-  if (!(req.headers.get("Content-Type") || "").toLowerCase().startsWith("application/json")) return json({ erro: "Formato inválido." }, 415);
-  const version = req.headers.get("MCP-Protocol-Version");
-  if (version && !VERSIONS.includes(version)) return json({ erro: "Versão MCP não suportada." }, 400);
-  let identity;
-  try { identity = await (dependencies.authenticate ?? authenticate)(req, env, cfg); }
-  catch { return json({ erro: "Autenticação indisponível." }, 503); }
-  if (!identity) {
-    const metadata = new URL("/.well-known/oauth-protected-resource/mcp", cfg.resource).href;
-    return json({ erro: "Não autenticado ou sem acesso." }, 401, {
-      "WWW-Authenticate": 'Bearer resource_metadata="' + metadata + '", scope="' + SCOPE + '"',
-    });
-  }
-  let msg;
-  try {
-    if (Number(req.headers.get("Content-Length")) > 65536) return json({ erro: "Corpo excessivo." }, 413);
-    const reader = req.body?.getReader();
-    if (!reader) return err(null, -32700, "Parse error");
-    const chunks = []; let size = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > 65536) { await reader.cancel(); return json({ erro: "Corpo excessivo." }, 413); }
-      chunks.push(value);
+  if (!cfg || !identity) return Response.json({erro:'Integração indisponível.'},{status:404});
+  const origin = req.headers.get('Origin');
+  if (origin && !['https://chatgpt.com',cfg.issuer].includes(origin)) return Response.json({erro:'Origem não permitida.'},{status:403});
+  if (!await dentroDoLimite(env.DB,`mcp:${identity.usuarioId}`,60,60)) return Response.json({erro:'Aguarde antes de consultar novamente.'},{status:429,headers:{'Retry-After':'60','Cache-Control':'no-store'}});
+  const handler = createMcpHandler(() => {
+    const server = new McpServer({name:'lucri-cockpit-relatorios',version:'1.0.0'},{instructions:'Dados confidenciais. Confira empresa e período. Vencimento não é liquidação; saldo atual não é histórico. Meses indisponíveis não são zero. Nenhuma ferramenta altera dados financeiros.'});
+    for (const [name, description, inputSchema] of definitions) {
+      if (name === 'consultar_dre_gerencial' && (!cfg.dre || !['master','analista'].includes(identity.papel))) continue;
+      const securitySchemes = [{type:'oauth2',scopes:[SCOPE]}];
+      server.registerTool(name,{description,inputSchema,outputSchema:outputSchemas[name],annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true},_meta:{securitySchemes}},async args=>{
+        try {
+          const data = await readTool(name,args,env,identity,dependencies.execute ?? execute);
+          return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data};
+        } catch {
+          return {isError:true,content:[{type:'text',text:'Consulta indisponível ou empresa não autorizada. Confira empresa, mês e dados no Cockpit. Nunca substitua dados ausentes por zero.'}]};
+        }
+      });
     }
-    const bytes = new Uint8Array(size); let offset = 0;
-    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-    msg = JSON.parse(new TextDecoder().decode(bytes));
-  } catch { return err(null, -32700, "Parse error"); }
-  if (!msg || Array.isArray(msg) || msg.jsonrpc !== "2.0" || typeof msg.method !== "string" ||
-      (Object.hasOwn(msg, "id") && !["string", "number"].includes(typeof msg.id))) return err(null, -32600, "Invalid Request");
-  if (!Object.hasOwn(msg, "id")) return new Response(null, { status: 202, headers: { "Cache-Control": "no-store" } });
-  const { id, method, params } = msg;
-  if (method === "initialize") return rpc(id, { protocolVersion: VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : VERSIONS.at(-1),
-    capabilities: { tools: {} }, serverInfo: { name: "lucri-cockpit-relatorios", version: "0.1.0" },
-    instructions: "Dados financeiros confidenciais. Confira cliente, período, base de vencimento e ressalvas. Nunca trate mês indisponível como zero." });
-  if (method === "ping") return rpc(id, {});
-  if (method === "tools/list") return rpc(id, { tools });
-  if (method !== "tools/call") return err(id, -32601, "Method not found");
-  const { name, arguments: args = {} } = params ?? {};
-  if (!validateArgs(name, args)) return err(id, -32602, "Invalid params");
-  // Bloqueia antes de qualquer leitura de empresa, inclusive se execute for alterado.
-  if (name !== "listar_clientes_autorizados" && !identity.clientes.includes(args.cliente_id)) {
-    return rpc(id, { isError: true, content: [{ type: "text", text: "Empresa não autorizada." }] });
-  }
-  try {
-    const data = await (dependencies.execute ?? execute)(name, args, env, identity);
-    return rpc(id, { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
-  } catch {
-    return rpc(id, { isError: true, content: [{ type: "text", text: "Dados indisponíveis. Não substitua por zero; verifique o Cockpit." }] });
-  }
+    return server;
+  },{legacy:'stateless',responseMode:'auto',maxRequestBodySize:65536});
+  const response = await handler.fetch(req);
+  const headers = new Headers(response.headers);headers.set('Cache-Control','no-store');
+  return new Response(response.body,{status:response.status,headers});
 }

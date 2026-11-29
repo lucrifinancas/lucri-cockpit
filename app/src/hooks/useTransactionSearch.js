@@ -1,3 +1,4 @@
+import { validateFinanceResponse } from '../data/financeResponse';
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import { useActiveClient } from "../context/ClientContext";
@@ -5,6 +6,7 @@ import { usePeriod } from "../context/PeriodContext";
 
 const empty = { entradas: null, saidas: null, loading: true, error: null };
 
+/** Busca apenas pares explícitos, sem aceitar coleção incompleta. */
 export function useTransactionSearch(enabled) {
   const { activeClientId } = useActiveClient();
   const { range } = usePeriod();
@@ -22,7 +24,7 @@ export function useTransactionSearch(enabled) {
     if (end) params.set("ate", end);
     const query = params.size ? `?${params}` : "";
     Promise.all(["entradas", "saidas"].map((source) =>
-      apiFetch(`/api/clientes/${activeClientId}/${source}${query}`, { signal: controller.signal })
+      apiFetch(`/api/clientes/${activeClientId}/${source}${query}`, { signal: controller.signal }).then(data => validateFinanceResponse(data, { start, end }, source))
     ))
       .then(([entradas, saidas]) => {
         if (!controller.signal.aborted) setState({ entradas, saidas, loading: false, error: null, requestKey });

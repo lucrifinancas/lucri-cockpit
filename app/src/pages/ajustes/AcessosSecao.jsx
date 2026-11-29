@@ -1,3 +1,5 @@
+/** Datas de auditoria são apresentadas no fuso de negócio, não no navegador. */
+import { formatBusinessTimestamp } from '../../data/period';
 import { Fragment, useEffect, useState } from "react";
 import { EnvelopeSimple, PaperPlaneTilt, UserPlus, Users, X } from "@phosphor-icons/react";
 import { apiFetch } from "../../api/client";
@@ -156,7 +158,7 @@ export default function AcessosSecao({ icone }) {
         <ul className="aj-lista">{audit?.map(item => <li key={item.id} className="aj-access-event">
           <strong>{{ perfil_atualizado: 'Perfil atualizado', acesso_iniciado: 'Acesso como cliente iniciado', acesso_encerrado: 'Retorno ao administrador' }[item.acao]}</strong>
           <span>{item.usuario_email} · por {item.administrador_email}</span>
-          <time dateTime={item.criado_em.replace(' ', 'T') + 'Z'}>{new Date(item.criado_em.replace(' ', 'T') + 'Z').toLocaleString('pt-BR')}</time>
+          <time dateTime={item.criado_em.replace(' ', 'T') + 'Z'}>{formatBusinessTimestamp(item.criado_em, { dateStyle: 'short', timeStyle: 'short' })}</time>
         </li>)}</ul>
         {auditError && <button type="button" className="aj-btn-util" onClick={() => setRevision(v => v + 1)}>Tentar novamente</button>}
       </section>

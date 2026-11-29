@@ -1,4 +1,5 @@
 import { causaHistorico } from '../utils/erroHistorico.js';
+import { diagnosticoDoErro, diagnosticoLocal } from '../utils/diagnostico.js';
 import { registrarErro } from '../db/registros.js';
 import { obterAccessTokenValido } from "../contaazul/tokenManager.js";
 import { computarMes, mesesJanelaBalanco } from "../contaazul/historico.js";
@@ -23,6 +24,7 @@ function idadeEmHoras(atualizadoEm) {
 // preenche a janela em poucas execuções. Cobre os 36 meses que o /balanco
 // pré-computado precisa (24 atrás + 12 à frente) — já é superset dos 12
 // meses que a Home/Histórico mostram, não precisa rodar duas janelas.
+/** Recalcula sem persistir coleção incompleta; registra etapa e evidência segura. */
 export async function recalcularHistoricoPendente(env) {
   const clienteIds = await listarClienteIdsConectados(env.DB);
   if (clienteIds.length === 0) return;
@@ -51,7 +53,8 @@ export async function recalcularHistoricoPendente(env) {
     } catch (error) {
       // Um cliente/mês falhando não pode travar os outros da fatia.
       const requestId = crypto.randomUUID();
-      const event = { requestId, origem: 'backend', codigo: 'FALHA_HISTORICO', operacao: '/tarefas/historico', clienteId, detalhes: { mes, etapa, causa: causaHistorico(error) } };
+      const diagnostico = etapa === 'salvamento' ? diagnosticoLocal('salvamento_historico') : diagnosticoDoErro(error, etapa === 'consulta' ? 'consulta_dados' : 'renovacao_token');
+      const event = { requestId, origem: 'backend', codigo: 'FALHA_HISTORICO', operacao: '/tarefas/historico', clienteId, detalhes: { mes, etapa, causa: causaHistorico(error), diagnostico } };
       console.error(JSON.stringify({ evento: 'erro_aplicacao', ...event }));
       try { await registrarErro(env.DB, event); }
       catch { console.error(JSON.stringify({ evento: 'falha_registro_erro', requestId })); }

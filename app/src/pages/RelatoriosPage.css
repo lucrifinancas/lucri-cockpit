@@ -6,7 +6,7 @@
 .reports-button, .reports-primary { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--bg-panel); color: var(--text-primary); font: inherit; font-size: 13px; text-decoration: none; cursor: pointer; white-space: nowrap; }
 .reports-primary { border: 0; background: var(--cta); color: var(--lucri-night); font-weight: 600; }
 .reports-delete { color: var(--danger-text); }
-.reports-actions { display: flex; gap: 8px; }
+.reports-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .reports-message { padding: 24px; margin: 0; font-size: 14px; color: var(--text-secondary); }
 .reports-table { min-width: 850px; }
 .reports-page :is(button, input, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

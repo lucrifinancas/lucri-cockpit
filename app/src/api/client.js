@@ -8,6 +8,7 @@ export const BASE_URL =
   import.meta.env?.VITE_API_URL ??
   "https://lucri-cockpit-server.lucrifinancas-54e.workers.dev";
 
+/** Fetch autenticado; mantém código e integridade de erro sem payload parcial. */
 export async function apiFetch(path, options = {}) {
   const requestedClient = Number(path.match(/^\/api\/clientes\/(\d+)(?:\/|$)/)?.[1]);
   const clientId = Number.isSafeInteger(requestedClient) && requestedClient > 0 ? requestedClient : null;
@@ -34,6 +35,8 @@ export async function apiFetch(path, options = {}) {
     const failure = new Error(erro?.erro ?? `Erro ${resp.status}`);
     failure.requestId = erro?.request_id ?? resp.headers.get('X-Request-ID');
     failure.status = resp.status;
+    failure.codigo = erro?.codigo;
+    failure.integridade = erro?.integridade;
     throw failure;
   }
   if (resp.status === 204) return null;

@@ -1,5 +1,6 @@
+import { validateFinanceResponse } from '../data/financeResponse';
 import { situacaoDe, correspondeSituacao, valorDaSituacao } from "../data/contasPagar";
-import { todayISO } from "../data/period";
+import { todayISO, monthRange } from "../data/period";
 import FinanceDataState from "../components/FinanceDataState";
 import { useEffect, useState } from "react";
 import { CaretDown, MagnifyingGlass, X } from "@phosphor-icons/react";
@@ -34,9 +35,6 @@ const NOMES_MES = [
   "Novembro",
   "Dezembro",
 ];
-const iso = (d) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-
 // Visão por mês (pedido do usuário, 07/10): o mês escolhido no meio, 2 antes
 // e 2 depois — total a pagar de cada mês (por vencimento) e quanto já foi
 // pago. O mês do meio segue o período do topo ("Mês específico"/"Este mês";
@@ -45,6 +43,7 @@ const iso = (d) =>
 // recentra nele.
 // `maes`: Set com os nomes das mães escolhidas em Ajustes → Contas a pagar —
 // os meses somam só elas, igual o resto da página.
+/** Janela de cinco meses civis, independente do fuso do navegador. */
 function MesesCards({ maes }) {
   const { activeClientId } = useActiveClient();
   const { preset, month, setMonth } = usePeriod();
@@ -52,21 +51,20 @@ function MesesCards({ maes }) {
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
 
-  const hoje = new Date(`${todayISO()}T12:00:00`);
-  const mesHoje = iso(hoje).slice(0, 7);
+  const mesHoje = todayISO().slice(0, 7);
   const mesAtivo =
     preset === "mes-especifico" ? month : preset === "mes" ? mesHoje : null;
   const [anoCentro, mesCentro] = (mesAtivo ?? mesHoje).split("-").map(Number);
   const meses = [-2, -1, 0, 1, 2].map((desloc) => {
-    const d = new Date(anoCentro, mesCentro - 1 + desloc, 1);
-    const chave = iso(d).slice(0, 7);
+    const d = new Date(Date.UTC(anoCentro, mesCentro - 1 + desloc, 1));
+    const chave = d.toISOString().slice(0, 7);
     const nome =
-      NOMES_MES[d.getMonth()] +
-      (d.getFullYear() !== hoje.getFullYear() ? ` ${d.getFullYear()}` : "");
+      NOMES_MES[d.getUTCMonth()] +
+      (d.getUTCFullYear() !== Number(mesHoje.slice(0, 4)) ? ` ${d.getUTCFullYear()}` : "");
     return { chave, nome, atual: chave === mesHoje };
   });
   const de = `${meses[0].chave}-01`;
-  const ate = iso(new Date(anoCentro, mesCentro + 2, 0));
+  const ate = monthRange(meses[4].chave).end;
 
   useEffect(() => {
     if (!activeClientId) return;
@@ -74,6 +72,7 @@ function MesesCards({ maes }) {
     setPorMes(null);
     setError(null);
     apiFetch(`/api/clientes/${activeClientId}/saidas?de=${de}&ate=${ate}`)
+      .then(dados => validateFinanceResponse(dados, { start: de, end: ate }, "saidas"))
       .then((dados) => {
         if (cancelado) return;
         const soma = new Map();

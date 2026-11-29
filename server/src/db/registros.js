@@ -1,15 +1,18 @@
-import { detalhesHistoricoSeguros } from '../utils/erroHistorico.js';
+import { detalhesErroSeguros } from '../utils/erroHistorico.js';
 import { prepararRegistros } from './registrosSchema.js';
 
+/** Persiste só metadados permitidos; diagnóstico é exclusivo de evento backend. */
 export async function registrarErro(db, event) {
   await prepararRegistros(db);
   await db.prepare(`INSERT INTO registros_erros
     (request_id, origem, codigo, operacao, metodo, status, cliente_id, usuario_id, papel, versao, detalhes_json)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(event.requestId, event.origem, event.codigo, event.operacao, event.metodo ?? null,
-      event.status ?? null, event.clienteId ?? null, event.usuarioId ?? null, event.papel ?? null, event.versao ?? null, event.codigo === 'FALHA_HISTORICO' ? JSON.stringify(detalhesHistoricoSeguros(event.detalhes)) : null).run();
+      event.status ?? null, event.clienteId ?? null, event.usuarioId ?? null, event.papel ?? null, event.versao ?? null,
+      event.origem === 'backend' && event.detalhes ? JSON.stringify(detalhesErroSeguros(event.detalhes, event.codigo)) : null).run();
 }
 
+/** Lê eventos sem inventar diagnóstico para registros antigos ou relatos do cliente. */
 export async function listarRegistros(db, tipo, { clienteId = null, antes = null, limite = 25 } = {}) {
   await prepararRegistros(db);
   const table = tipo === 'auditoria' ? 'auditoria_categorias' : 'registros_erros';
@@ -25,7 +28,7 @@ export async function listarRegistros(db, tipo, { clienteId = null, antes = null
     if (tipo !== 'auditoria') {
       const { detalhes_json, ...rest } = row;
       let detalhes = null;
-      try { detalhes = detalhesHistoricoSeguros(JSON.parse(detalhes_json)); } catch { /* Registro anterior sem detalhes. */ }
+      try { detalhes = row.origem === 'backend' ? detalhesErroSeguros(JSON.parse(detalhes_json), row.codigo) : null; } catch { /* Registro anterior sem detalhes. */ }
       return { ...rest, detalhes };
     }
     const { antes_json, depois_json, ...rest } = row;

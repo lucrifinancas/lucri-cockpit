@@ -1,3 +1,4 @@
+import ImportarCategorias from './ImportarCategorias';
 import { useConfirmLeave, usePendingChanges } from "../../hooks/usePendingChanges";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, CaretDown, CheckCircle, ListBullets, Plus, Tag, Warning, X } from "@phosphor-icons/react";
@@ -5,6 +6,7 @@ import { apiFetch } from "../../api/client";
 import { useActiveClient } from "../../context/ClientContext";
 import { ClienteAlvo, SecaoHeader } from "./comum";
 import { rotuloSalvar } from "./util";
+import { adicionarCategoriasPadrao } from "../../data/defaultCategories";
 
 // Categorias = mapeamento "categoria do Conta Azul → categoria principal Lucri".
 // A master é escolhida categoria por categoria (não pelo agrupamento do Conta
@@ -36,7 +38,7 @@ const SEM = "sem";
 const TODAS = "todas";
 const porNome = (a, b) => a.nome.localeCompare(b.nome, "pt-BR");
 
-function Mapeamento({ clienteId, tipo }) {
+function Mapeamento({ clienteId, tipo, atualizacao }) {
   const config = TIPOS[tipo];
   const [categorias, setCategorias] = useState([]);
   const [original, setOriginal] = useState(new Map());
@@ -72,6 +74,16 @@ function Mapeamento({ clienteId, tipo }) {
       .finally(() => !cancelado && setLoading(false));
     return () => { cancelado = true; };
   }, [clienteId, config]);
+
+  // Atualiza só os grupos: adicionar padrões nunca descarta associações ainda não salvas.
+  useEffect(() => {
+    if (!clienteId || !atualizacao) return;
+    let cancelado = false;
+    apiFetch(`/api/clientes/${clienteId}/${config.rotaMaes}`)
+      .then(lista => { if (!cancelado) setMaes([...lista].sort(porNome)); })
+      .catch(error => { if (!cancelado) setErro(error.message); });
+    return () => { cancelado = true; };
+  }, [clienteId, config, atualizacao]);
 
   const contagem = useMemo(() => {
     const m = new Map();
@@ -243,16 +255,62 @@ function Mapeamento({ clienteId, tipo }) {
   );
 }
 
+/** Ação administrativa independente do ERP, com retorno explícito e recuperação de falha parcial. */
+function CategoriasPadrao({ clienteId, onAtualizar }) {
+  const [adicionando, setAdicionando] = useState(false);
+  const [mensagem, setMensagem] = useState('');
+  const [erro, setErro] = useState('');
+  usePendingChanges(false, adicionando);
+
+  /** Captura a empresa da ação e atualiza a lista sem substituir o mapeamento em edição. */
+  async function adicionar() {
+    setAdicionando(true);
+    setErro('');
+    setMensagem('');
+    try {
+      const resultado = await adicionarCategoriasPadrao(Number(clienteId), apiFetch);
+      setMensagem(resultado.adicionadas
+        ? `${resultado.adicionadas} categorias principais adicionadas. As existentes foram mantidas.`
+        : 'Todas as categorias padrão já estão cadastradas nesta empresa.');
+    } catch {
+      setErro('Não foi possível concluir. Algumas categorias podem ter sido adicionadas. Tente novamente: as existentes serão mantidas.');
+    } finally {
+      onAtualizar();
+      setAdicionando(false);
+    }
+  }
+
+  return (
+    <div className="aj-padroes">
+      <div>
+        <button type="button" className="aj-btn-util" disabled={!clienteId || adicionando} onClick={adicionar} aria-describedby="aj-padroes-ajuda">
+          <Plus size={16} aria-hidden="true" /> {adicionando ? 'Adicionando categorias…' : 'Adicionar categorias padrão'}
+        </button>
+        <p id="aj-padroes-ajuda" className="aj-hint">Adiciona os 14 grupos de despesas e 3 de receitas que faltarem na empresa selecionada. As categorias existentes e suas associações são mantidas.</p>
+      </div>
+      {mensagem && <p className="aj-hint" role="status">{mensagem}</p>}
+      {erro && <p className="aj-hint aj-erro" role="alert">{erro}</p>}
+    </div>
+  );
+}
+
 // Cockpit → Categorias: abas Despesas | Receitas.
 export default function CategoriasSecao({ icone }) {
-  const { activeClientId } = useActiveClient();
+  const { activeClientId, activeClient } = useActiveClient();
   const confirmLeave = useConfirmLeave();
   const [tipo, setTipo] = useState("despesa");
+  const [atualizacao, setAtualizacao] = useState(0);
+  const [importando, setImportando] = useState(false);
+  const [importacao, setImportacao] = useState(0);
+  useEffect(() => { setImportando(false); }, [activeClientId]);
   return (
     <>
       <SecaoHeader icone={icone} titulo="Categorias" descricao="Ligue cada categoria do Conta Azul a uma categoria principal da Lucri. É assim que a visão geral agrupa receitas e despesas.">
         <ClienteAlvo />
       </SecaoHeader>
+      <ImportarCategorias key={activeClientId} clienteId={activeClientId} nomeCliente={activeClient?.name ?? 'empresa selecionada'} onAberta={setImportando} onAplicada={() => setImportacao(value => value + 1)} />
+      <div hidden={importando}>
+      <CategoriasPadrao key={activeClientId} clienteId={activeClientId} onAtualizar={() => setAtualizacao(value => value + 1)} />
       <div className="aj-abas" role="tablist" aria-label="Tipo de categoria">
         {Object.entries(TIPOS).map(([id, t]) => (
           <button key={id} type="button" role="tab" aria-selected={tipo === id} className={tipo === id ? "ativo" : ""} onClick={() => { if (id !== tipo && confirmLeave()) setTipo(id); }}>
@@ -262,8 +320,9 @@ export default function CategoriasSecao({ icone }) {
       </div>
       <p className="aj-hint">O mapeamento é salvo na empresa e compartilhado com a equipe. Criar ou remover uma categoria principal aplica a alteração imediatamente; as associações são aplicadas ao clicar em Salvar alterações.</p>
       <section className="aj-card">
-        <Mapeamento key={`${activeClientId}-${tipo}`} clienteId={activeClientId} tipo={tipo} />
+        <Mapeamento key={`${activeClientId}-${tipo}-${importacao}`} clienteId={activeClientId} tipo={tipo} atualizacao={atualizacao} />
       </section>
+      </div>
     </>
   );
 }

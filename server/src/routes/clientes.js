@@ -1,3 +1,4 @@
+import { validarLigacoes, conferirCatalogo, importarLigacoes } from '../db/importarCategorias.js';
 import { contextoAuditoria } from '../utils/observabilidade.js';
 import { pdfDisposition } from "../utils/pdfResponse.js";
 import { Hono } from "hono";
@@ -115,6 +116,28 @@ clientesRoutes.get("/:id/categorias", exigirPapel("master", "analista"), async (
       };
     })
   );
+});
+
+/** Importa apenas vínculos selecionados, validando o catálogo do tenant e mantendo os existentes. */
+clientesRoutes.post('/:id/categorias/importar', exigirPapel('master'), async c => {
+  const clienteId = Number(c.req.param('id'));
+  if (!Number.isSafeInteger(clienteId) || clienteId <= 0) return c.json({ erro: 'Empresa inválida.' }, 400);
+  if (!await buscarClientePorId(c.env.DB, clienteId)) return c.json({ erro: 'Empresa não encontrada.' }, 404);
+  const text = await c.req.text();
+  if (new TextEncoder().encode(text).length > 100_000) return c.json({ erro: 'A seleção de categorias excede o limite.' }, 413);
+  let payload;
+  try { payload = JSON.parse(text); } catch { return c.json({ erro: 'JSON inválido.' }, 400); }
+  if (!validarLigacoes(payload?.ligacoes)) return c.json({ erro: 'Selecione de 1 a 200 ligações válidas, sem categorias repetidas.' }, 400);
+  const token = await obterAccessTokenValido(c.env.DB, c.env, clienteId);
+  if (!token) return c.json({ erro: 'Conecte o Conta Azul desta empresa para conferir as categorias.' }, 409);
+  const catalogo = await buscarCategorias(token);
+  if (!conferirCatalogo(payload.ligacoes, catalogo.itens)) return c.json({ erro: 'As categorias mudaram ou não pertencem a esta empresa. Carregue o arquivo novamente e confira a prévia.' }, 409);
+  try {
+    return c.json(await importarLigacoes(c.env.DB, clienteId, payload.ligacoes, contextoAuditoria(c)));
+  } catch (error) {
+    if (error.status === 409) return c.json({ erro: error.message }, 409);
+    throw error;
+  }
 });
 
 // Salva os overrides de "conta como despesa?" — só as categorias onde o

@@ -1,0 +1,15 @@
+{
+  // Apenas testes locais com recursos fictícios. Não usar este arquivo em deploy.
+  "name": "lucri-mcp-local-ficticio",
+  "main": "../../src/index.js",
+  "compatibility_date": "2025-07-18",
+  "kv_namespaces": [{"binding": "OAUTH_KV", "id": "00000000000000000000000000000000"}],
+  "d1_databases": [{"binding": "DB", "database_name": "lucri-mcp-local-ficticio", "database_id": "00000000-0000-0000-0000-000000000000"}],
+  "vars": {
+    "MCP_ENABLED": "true",
+    "MCP_RESOURCE_URL": "https://127.0.0.1:8799/mcp",
+    "MCP_GRANTS_JSON": "[{\"usuario_id\":1,\"sessao_versao\":1,\"clientes\":[7]}]",
+    "APP_URL": "https://localhost:5173",
+    "JWT_SECRET": "somente-teste-local-sem-valor-em-producao"
+  }
+}

@@ -7,12 +7,16 @@ const STORAGE_KEY = "lucri-dash.theme";
 
 const ThemeContext = createContext(null);
 
+/** Mantém tema válido mesmo com storage bloqueado ou corrompido. */
 export function ThemeProvider({ children }) {
-  const [theme, setTheme] = useState(() => localStorage.getItem(STORAGE_KEY) || "light");
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem(STORAGE_KEY) === 'dark' ? 'dark' : 'light'; }
+    catch { return 'light'; }
+  });
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem(STORAGE_KEY, theme);
+    try { localStorage.setItem(STORAGE_KEY, theme); } catch { /* Tema continua funcional na sessão. */ }
   }, [theme]);
 
   function toggleTheme() {

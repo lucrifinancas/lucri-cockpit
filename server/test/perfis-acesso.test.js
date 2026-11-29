@@ -159,3 +159,58 @@ test('exclusão dos cookies preserva atributos exigidos em chamadas entre sites'
   assert.match(header,/SameSite=None/);
  }
 });
+
+test('AUD-22: identidade efetiva cliente não monta leitura DRE/Balanço, inclusive assistida',async t=>{
+ const {db}=database(t);
+ const cookie=await start(db);
+ const queries=[]; const prepare=db.prepare;
+ db.prepare=query=>{queries.push(query);return prepare(query);};
+ const network=t.mock.method(globalThis,'fetch',async()=>{throw new Error('Rede real proibida neste teste');});
+ for(const route of ['dre','balanco']) {
+  for(const options of [{id:3},{cookie}]) {
+   queries.length=0;
+   const r=await request(db,`/clientes/7/${route}?de=2026-10-01&ate=2026-10-31`,options);
+   assert.equal(r.status,403);
+   assert.equal((await r.json()).codigo,'RELATORIO_FINANCEIRO_INDISPONIVEL');
+   assert.ok(!queries.some(q=>/conexoes_contaazul|historico_mensal/.test(q)));
+  }
+  assert.equal((await request(db,`/clientes/8/${route}`,{cookie})).status,403);
+  for(const id of [1,2]) assert.equal((await request(db,`/clientes/7/${route}?de=2026-10-01&ate=2026-10-31`,{id})).status,404);
+ }
+ assert.equal(network.mock.callCount(),0);
+});
+
+test('AUD-01/26: HTTP rejeita datas ambíguas antes de ler conexão/ERP',async t=>{
+ const {db}=database(t);
+ const queries=[];const prepare=db.prepare;
+ db.prepare=query=>{queries.push(query);return prepare(query);};
+ for(const route of ['home','entradas','saidas','despesas','caixa','dre']) {
+  for(const [query,status] of [['',400],['?de=2026-02-30&ate=2026-03-01',400],['?escopo=todos',422],['?de=2024-01-01&ate=2024-12-31',422]]) {
+   queries.length=0;
+   const r=await request(db,`/clientes/7/${route}${query}`);
+   assert.equal(r.status,status);
+   assert.match((await r.json()).codigo,/^PERIODO_/);
+   assert.ok(!queries.some(q=>/conexoes_contaazul/.test(q)));
+  }
+ }
+});
+
+test('AUD-06: API real retorna 502 sem totais/lista quando ERP trunca coleção',async t=>{
+ const {db,sql}=database(t);
+ sql.exec("INSERT INTO conexoes_contaazul (cliente_id,access_token,refresh_token,expira_em) VALUES (7,'apenas-ficticio','apenas-ficticio','2099-01-01T00:00:00Z')");
+ t.mock.method(globalThis,'fetch',async input=>{
+  const url=new URL(input);
+  if(url.pathname.endsWith('/categorias') || url.pathname.endsWith('/conta-financeira')) return Response.json({itens:[],itens_totais:0});
+  assert.match(url.hostname,/^api-v2\.contaazul\.com$/);
+  return Response.json({itens_totais:2,itens:url.searchParams.get('pagina')==='1'?[{id:'ficticio',total:100,pago:90,nao_pago:10,data_vencimento:'2026-10-01'}]:[],totais:{todos:100,pago:{valor:90},vencido:{valor:10}}});
+ });
+ for(const route of ['home','entradas','saidas','despesas','caixa']) {
+  const r=await request(db,`/clientes/7/${route}?de=2026-10-01&ate=2026-10-31`);
+  assert.equal(r.status,502);
+  const body=await r.json();
+  assert.equal(body.codigo,'CONTA_AZUL_RESPOSTA_INCOMPLETA');
+  assert.equal(body.integridade.estado,'incompleta');
+  assert.ok(body.request_id);
+  assert.equal(body.totais,undefined);assert.equal(body.lancamentos,undefined);assert.equal(body.saldo_total,undefined);
+ }
+});

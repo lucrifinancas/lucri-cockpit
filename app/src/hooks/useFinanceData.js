@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../api/client";
 import { useActiveClient } from "../context/ClientContext";
 import { usePeriod } from "../context/PeriodContext";
-import { previousRange } from "../data/mockFinance";
+import { previousRange } from "../data/period";
+import { validateFinanceResponse } from "../data/financeResponse";
 
+/** Serializa o par civil explícito validado pelo seletor. */
 function buildQuery(range) {
   const params = new URLSearchParams();
   if (range.start) params.set("de", range.start);
@@ -12,19 +14,11 @@ function buildQuery(range) {
   return qs ? `?${qs}` : "";
 }
 
-const emptyState = { home: null, entradas: null, saidas: null, despesas: [], previousHome: null, previousEntradas: null, previousSaidas: null, previousDespesas: [], loading: true, error: null, errorId: null };
+const emptyState = { home: null, entradas: null, saidas: null, despesas: [], previousHome: null, previousEntradas: null, previousSaidas: null, previousDespesas: null, comparisonLoading: true, loading: true, error: null, errorId: null };
 
-// Hook único de acesso a dado financeiro da Home.
-// `home`/`entradas`/`saidas`/`despesas` vêm da API real (ver API-CONTRACT.md).
-// `despesas` depende de categorias marcadas manualmente em Ajustes — sem
-// nenhuma marcada ainda, volta lista vazia (não é erro, ver contrato).
-// `previousHome`/`previousEntradas`/`previousSaidas`/`previousDespesas` são o
-// mesmo formato pro período imediatamente anterior (mesma duração, ver
-// `previousRange`) — só pra alimentar o delta "vs. período anterior" dos
-// StatCards. `previousHome`/`previousEntradas`/`previousSaidas` ficam `null`
-// quando não há período anterior comparável (preset "Todos os dados"), e
-// também enquanto ainda carregam em segundo plano (chegam depois do resto);
-// `previousDespesas` já nasce lista vazia (mesmo padrão de `despesas`).
+/** Consulta títulos por vencimento; falha anterior nunca é lista financeira vazia.
+ * Não equivale a liquidações por data de pagamento (AUD-02 segue pendente).
+ */
 export function useFinanceData() {
   const { activeClientId } = useActiveClient();
   const { range } = usePeriod();
@@ -38,6 +32,8 @@ export function useFinanceData() {
   useEffect(() => {
     if (!activeClientId) return;
     let cancelled = false;
+    const controller = new AbortController();
+    const read = (source, query, selected) => apiFetch(`/api/clientes/${activeClientId}/${source}${query}`, { signal: controller.signal }).then(data => validateFinanceResponse(data, selected, source));
     setState({ ...emptyState, requestKey });
 
     const requestedRange = { start, end };
@@ -48,14 +44,14 @@ export function useFinanceData() {
     // 1) Dados do período atual: é o que a tela precisa pra aparecer, então
     // não espera o período anterior (que só alimenta o delta dos cards).
     Promise.all([
-      apiFetch(`/api/clientes/${activeClientId}/home${qs}`),
-      apiFetch(`/api/clientes/${activeClientId}/entradas${qs}`),
-      apiFetch(`/api/clientes/${activeClientId}/saidas${qs}`),
-      apiFetch(`/api/clientes/${activeClientId}/despesas${qs}`),
+      read("home", qs, requestedRange),
+      read("entradas", qs, requestedRange),
+      read("saidas", qs, requestedRange),
+      read("despesas", qs, requestedRange),
     ])
       .then(([home, entradas, saidas, despesas]) => {
         if (cancelled) return;
-        // Regime de caixa (ver "⚠️ Regime de caixa" no API-CONTRACT.md):
+        // Valores pagos acumulados dos títulos selecionados por vencimento:
         // `valor` vira `valor_pago`, pra sumValores/groupByCategoria (que
         // somam `.valor`) já saírem certos sem reescrever esses utilitários.
         const despesasLancamentos = (despesas?.lancamentos ?? []).map((l) => ({ ...l, valor_titulo: l.valor, valor: l.valor_pago }));
@@ -63,16 +59,16 @@ export function useFinanceData() {
 
         // 2) Período anterior, em segundo plano: os deltas entram quando
         // chegarem, sem segurar a tela. Falha aqui só some com o delta.
-        if (!prevQs) return;
+        if (!prevQs) { setState(prev => ({ ...prev, comparisonLoading: false })); return; }
         Promise.all([
-          apiFetch(`/api/clientes/${activeClientId}/home${prevQs}`).catch(() => null),
-          apiFetch(`/api/clientes/${activeClientId}/entradas${prevQs}`).catch(() => null),
-          apiFetch(`/api/clientes/${activeClientId}/saidas${prevQs}`).catch(() => null),
-          apiFetch(`/api/clientes/${activeClientId}/despesas${prevQs}`).catch(() => null),
+          read("home", prevQs, prevRange).catch(() => null),
+          read("entradas", prevQs, prevRange).catch(() => null),
+          read("saidas", prevQs, prevRange).catch(() => null),
+          read("despesas", prevQs, prevRange).catch(() => null),
         ]).then(([previousHome, previousEntradas, previousSaidas, previousDespesasResp]) => {
           if (cancelled) return;
-          const previousDespesas = (previousDespesasResp?.lancamentos ?? []).map((l) => ({ ...l, valor_titulo: l.valor, valor: l.valor_pago }));
-          setState((prev) => ({ ...prev, previousHome, previousEntradas, previousSaidas, previousDespesas }));
+          const previousDespesas = previousDespesasResp ? previousDespesasResp.lancamentos.map((l) => ({ ...l, valor_titulo: l.valor, valor: l.valor_pago })) : null;
+          setState((prev) => ({ ...prev, previousHome, previousEntradas, previousSaidas, previousDespesas, comparisonLoading: false }));
         });
       })
       .catch((err) => {
@@ -81,6 +77,7 @@ export function useFinanceData() {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [activeClientId, start, end, requestKey]);
 

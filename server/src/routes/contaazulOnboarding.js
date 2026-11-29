@@ -7,6 +7,7 @@ import {
   consumirAutorizacaoPendente,
 } from "../db/conexoesContaazul.js";
 import { gerarUrlAutorizacao, trocarCodePorToken } from "../contaazul/oauth.js";
+import { diagnosticoDoErro, diagnosticoLocal } from '../utils/diagnostico.js';
 
 export const contaazulOnboardingRoutes = new Hono();
 
@@ -48,12 +49,16 @@ contaazulOnboardingRoutes.get("/callback", async (c) => {
     return c.redirect(`${urlApp}/ajustes?contaazul=erro`);
   }
 
+  // A etapa distingue recusa do provedor de falha local ao gravar a conexão.
+  let etapa = 'autorizacao';
   try {
     const tokens = await trocarCodePorToken(c.env, code);
+    etapa = 'salvamento_tokens';
     await salvarConexao(c.env.DB, pendente.cliente_id, tokens);
     return c.redirect(`${urlApp}/ajustes?contaazul=sucesso`);
-  } catch {
+  } catch (error) {
     c.set('codigoErro', 'FALHA_CONEXAO_CONTA_AZUL');
+    c.set('detalhesErro', { diagnostico: etapa === 'salvamento_tokens' ? diagnosticoLocal(etapa) : diagnosticoDoErro(error, etapa) });
     return c.redirect(`${urlApp}/ajustes?contaazul=erro`);
   }
 });
