@@ -19,12 +19,13 @@ const schema = (properties, required = Object.keys(properties)) => ({
   type: "object", properties, required, additionalProperties: false,
 });
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
+const securitySchemes = [{ type: "oauth2", scopes: [SCOPE] }];
 export const tools = [
   { name: "listar_clientes_autorizados", description: "Lista somente empresas autorizadas para este usuário e conector.", inputSchema: schema({}), annotations: readOnly },
   { name: "consultar_resumo_mensal", description: "Consulta valores pagos de títulos com vencimento no mês, despesas classificadas e abertos. Não representa caixa por data de liquidação.", inputSchema: schema({ cliente_id: POS_ID, mes: MES }), annotations: readOnly },
   { name: "consultar_historico_mensal", description: "Histórico calculado pelo Cockpit até o mês final escolhido, com data da atualização; meses ausentes são nulos.", inputSchema: schema({ cliente_id: POS_ID, mes_final: MES, meses: { type: "integer", minimum: 1, maximum: 24 } }), annotations: readOnly },
   { name: "consultar_categorias_mensais", description: "Recebimentos e despesas classificadas por mãe e categoria original; agregados sem nomes de contrapartes. Filtro por vencimento.", inputSchema: schema({ cliente_id: POS_ID, mes: MES }), annotations: readOnly },
-];
+].map(tool => ({ ...tool, securitySchemes, _meta: { securitySchemes } }));
 const notes = [
   "Filtro por vencimento, não pela data efetiva de liquidação ou competência.",
   "Valores pagos e em aberto refletem a consulta/recálculo, não uma fotografia imutável do fechamento.",
@@ -48,9 +49,9 @@ export function config(env) {
   if (new URL(resource).pathname !== "/mcp" || new URL(resource).search) return null;
   let grants;
   try { grants = JSON.parse(raw); } catch { return null; }
-  if (!Array.isArray(grants) || !grants.length) return null;
+  if (!Array.isArray(grants) || !grants.length || grants.length > 200) return null;
   if (!grants.every(g => g && typeof g.sub === "string" && g.sub && validId(g.usuario_id) &&
-      validId(g.sessao_versao) && Array.isArray(g.clientes) && g.clientes.length && g.clientes.every(validId))) return null;
+      validId(g.sessao_versao) && Array.isArray(g.clientes) && g.clientes.length && g.clientes.length <= 100 && g.clientes.every(validId))) return null;
   if (new Set(grants.map(g => g.sub)).size !== grants.length) return null;
   return { resource, issuer, introspection, clientId, secret, grants };
 }
@@ -78,6 +79,7 @@ async function authenticate(req, env, cfg) {
     headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" },
     body: new URLSearchParams({ token: m[1], token_type_hint: "access_token", client_id: cfg.clientId, client_secret: cfg.secret }),
   });
+  if (res.status >= 500 || res.status === 429) throw new Error("oauth_indisponivel");
   if (!res.ok) return null;
   const claims = await res.json();
   if (!validTokenClaims(claims, cfg)) return null;
@@ -123,7 +125,8 @@ function aggregate(rows, subcategory) {
 }
 async function execute(name, a, env, identity) {
   if (name === "listar_clientes_autorizados") {
-    const results = await Promise.all(identity.clientes.map(id => buscarClientePorId(env.DB, id)));
+    const placeholders = identity.clientes.map(() => "?").join(",");
+    const { results } = await env.DB.prepare("SELECT id, nome FROM clientes WHERE id IN (" + placeholders + ") ORDER BY nome").bind(...identity.clientes).all();
     return { clientes: results.filter(Boolean).map(({ id, nome }) => ({ id, nome })) };
   }
   if (!identity.clientes.includes(a.cliente_id)) throw new Error("sem_acesso");
