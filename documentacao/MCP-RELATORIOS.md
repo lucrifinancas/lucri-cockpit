@@ -1,9 +1,10 @@
 # MCP privado — revisão e publicação preparada
 
-Estado em 29/11/2026: implementação e testes locais concluídos;
-publicação e validação na conta ChatGPT Pro **pendentes**.
+Estado em 29/11/2026: Worker publicado e verificações externas aprovadas;
+validação autenticada na conta ChatGPT Pro **pendente**.
 Piloto solicitado: projeto RELATÓRIOS MENSAIS, cliente Alandria.
-Não houve consulta a dados financeiros reais, commit, push ou deploy.
+Não houve consulta a dados financeiros reais. Código e configuração versionados
+na branch feat/chatgpt-relatorios-mcp; publicação expressamente autorizada.
 
 ## Compatibilidade e uso
 
@@ -16,7 +17,8 @@ Fonte: [conectar MCP no ChatGPT](https://help.openai.com/en/articles/12584461-co
 OAuth segue [autenticação dos plugins OpenAI](https://developers.openai.com/plugins/build/auth)
 e usa [Workers OAuth Provider](https://github.com/cloudflare/workers-oauth-provider).
 
-Após publicação aprovada, adicionar um MCP personalizado no ChatGPT,
+No ChatGPT web, abrir Plugins, botão +, Add custom MCP server.
+Informar o nome Lucri Cockpit — Alandria,
 selecionar OAuth e informar a URL abaixo. O cadastro dinâmico fornece a identidade
 OAuth; não usar tokens da Conta Azul nem a senha do Cockpit nesses campos.
 Entrar no Cockpit quando solicitado, retornar ao consentimento e selecionar
@@ -25,7 +27,7 @@ Usar a integração numa conversa do projeto RELATÓRIOS MENSAIS e pedir
 primeiro a lista de empresas autorizadas, depois o relatório de um mês.
 A localização exata dos controles depende da interface habilitada na conta Pro.
 
-URL planejada, ainda não habilitada:
+URL definitiva publicada:
 `https://lucri-cockpit-server.lucrifinancas-54e.workers.dev/mcp`.
 
 ## Escopo dos dados
@@ -75,17 +77,21 @@ Somente leitura refere-se aos dados financeiros: OAuth/KV, contadores de limite
 e renovação operacional da conexão existente podem gravar metadados.
 Não há ferramenta para alterar títulos, categorias, usuários ou integrações.
 
-## Publicação: autorizada para o piloto, execução em andamento
+## Publicação executada e roteiro de operação
 
 A autorização recebida permite publicar e configurar o KV, mantendo a DRE
 desativada. A primeira consulta financeira real exige autorização adicional.
-O Cloudflare requer nova autorização OAuth de KV/D1; a sessão anterior
-não dispõe desses escopos (consulta cadastral recusada com código 7403).
+A autorização oficial de KV/D1 foi renovada pelo usuário. A consulta cadastral
+confirmou somente os IDs do piloto, sem dados financeiros: nenhuma linha escrita.
+O vínculo privado concede um usuário e uma empresa; DRE permanece false.
+KV dedicado criado, Worker publicado e nove verificações HTTP aprovadas.
+Versão ativa: 28dfa1b4-2855-4cdd-b87f-e8c7ec4aacb9. Código: a80f8e9.
+A sequência abaixo registra a configuração aplicada e os próximos testes.
 
 1. Confirmar o usuário do Cockpit pelo e-mail e os IDs cadastrais do usuário e
    da Alandria, sem ler dados financeiros. Conferir sua versão de sessão atual.
 2. Criar namespace Cloudflare KV dedicado e associar binding OAUTH_KV.
-   Isso altera infraestrutura e ainda não foi executado. Pode exigir nova
+   Executado com autorização explícita. Pode exigir nova
    autorização de escopos do Wrangler; não enviar tokens por conversa.
 3. Configurar MCP_ENABLED=true, MCP_RESOURCE_URL com a URL canônica e
    MCP_GRANTS_JSON com um único usuário e um único cliente no piloto.
@@ -128,9 +134,28 @@ O diretório original, com alterações locais do usuário, foi preservado.
   O frontend conserva o aviso preexistente de chunk maior que 500 kB.
 - npm audit do servidor: zero vulnerabilidades conhecidas.
 - Runtime nativo workerd não executou: macOS 12.6 é inferior ao mínimo 13.5.
-  Validação Cloudflare e conta Pro reais continuam obrigatórias.
+  Runtime Cloudflare validado nas rotas públicas após deploy; chamada MCP
+  autenticada na conta Pro continua pendente.
 - mado indisponível: este Markdown foi revisado manualmente, sem lint automatizado.
 
 Logs de verificação ficam em output/mcp-review; sem credenciais ou dados reais.
 Testes aprovados não provam segurança completa. A integração não está concluída
 até a consulta autenticada e autorizada no ambiente publicado e no ChatGPT Pro.
+
+## Primeiro uso sem consulta financeira
+
+Conectar com OAuth/cadastro dinâmico, sem informar credenciais da Conta Azul.
+Se o formulário permitir, deixar client ID e client secret vazios para DCR.
+Usar a conta do Cockpit já autorizada e selecionar somente Alandria.
+Se o ChatGPT mostrar um callback distinto, registrar o endereço exato antes
+de continuar; nenhum callback externo é liberado genericamente.
+
+No projeto RELATÓRIOS MENSAIS, selecionar o plugin e solicitar apenas:
+“Liste as empresas autorizadas, sem consultar indicadores ou relatórios financeiros.”
+Resultado esperado: somente Alandria. A primeira consulta financeira real
+aguarda autorização específica do usuário e escolha do mês.
+
+Pós-publicação: saúde e descobertas 200; token ausente/inválido, API sem sessão
+e consentimento sem sessão 401; origem indevida 403; callback indevido 400.
+Secrets existentes e cron preservados. Frontend idêntico à base publicada.
+Taplo e mado indisponíveis; TOML validado pelo Wrangler e Markdown revisado manualmente.
