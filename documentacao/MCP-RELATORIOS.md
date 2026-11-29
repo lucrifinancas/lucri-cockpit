@@ -75,7 +75,12 @@ Somente leitura refere-se aos dados financeiros: OAuth/KV, contadores de limite
 e renovação operacional da conexão existente podem gravar metadados.
 Não há ferramenta para alterar títulos, categorias, usuários ou integrações.
 
-## Publicação: depende de aprovação
+## Publicação: autorizada para o piloto, execução em andamento
+
+A autorização recebida permite publicar e configurar o KV, mantendo a DRE
+desativada. A primeira consulta financeira real exige autorização adicional.
+O Cloudflare requer nova autorização OAuth de KV/D1; a sessão anterior
+não dispõe desses escopos (consulta cadastral recusada com código 7403).
 
 1. Confirmar o usuário do Cockpit pelo e-mail e os IDs cadastrais do usuário e
    da Alandria, sem ler dados financeiros. Conferir sua versão de sessão atual.
