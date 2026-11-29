@@ -18,6 +18,11 @@ migrations_dir = "src/db/migrations"
 binding = "RELATORIOS_KV"
 id = "f7c0517da71c4759b1551e30a71322d2"
 
+# Tokens OAuth e consentimentos do MCP; separado do armazenamento de PDFs.
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "231c03f06d7d442181f4984f1d602f00"
+
 # Recalcula histórico mensal pendente (ver src/cron/historico.js) — de hora
 # em hora, mas cada mês só é refeito ~1x/dia (controlado dentro do cron, não
 # aqui); a cadência horária existe só pra processar em fatias pequenas e
@@ -35,3 +40,11 @@ CONTA_AZUL_CLIENT_ID = "505p89h6j5qc34l6gdgadjtjau"
 CONTA_AZUL_REDIRECT_URI = "https://lucri-cockpit-server.lucrifinancas-54e.workers.dev/api/contaazul/callback"
 GOOGLE_CLIENT_ID = "639084962363-j00c9jsrvggglk02i358hhmqsqr48qgd.apps.googleusercontent.com"
 GOOGLE_REDIRECT_URI = "https://lucri-cockpit-server.lucrifinancas-54e.workers.dev/api/auth/google/callback"
+
+# MCP privado: desligar para interromper somente a integração; padrão do código é false.
+MCP_ENABLED = "true"
+# Audiência OAuth canônica; deve coincidir exatamente com o endpoint conectado.
+MCP_RESOURCE_URL = "https://lucri-cockpit-server.lucrifinancas-54e.workers.dev/mcp"
+# DRE permanece indisponível até homologação e aprovação explícitas.
+MCP_DRE_ENABLED = "false"
+# MCP_GRANTS_JSON é secret de produção: vínculos individuais fora do Git público.
