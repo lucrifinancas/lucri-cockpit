@@ -4,7 +4,7 @@ import { config, allowedClients, monthKeys, validateArgs } from './mcpRelatorios
 
 const env={MCP_ENABLED:'true',DB:{},OAUTH_KV:{},MCP_RESOURCE_URL:'https://mcp.example.test/mcp',MCP_GRANTS_JSON:JSON.stringify([{usuario_id:1,sessao_versao:1,clientes:[7,8]}])};
 test('opt-in e configuração inválida falham fechados',()=>{
- assert.equal(config({}),null);assert.equal(config({...env,MCP_GRANTS_JSON:'[]'}),null);assert.equal(config({...env,MCP_RESOURCE_URL:'http://mcp.example.test/mcp'}),null);assert.ok(config(env));
+ assert.equal(config({}),null);assert.deepEqual(config({...env,MCP_GRANTS_JSON:'[]'}).grants,[]);assert.equal(config({...env,MCP_RESOURCE_URL:'http://mcp.example.test/mcp'}),null);assert.ok(config(env));
 });
 test('acesso depende de vínculo explícito, conta ativa, papel e versão',()=>{
  const grant=config(env).grants[0],user={id:1,ativo:1,sessao_versao:1,papel:'analista'};

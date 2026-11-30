@@ -1,7 +1,7 @@
 import { McpServer, createMcpHandler } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { dentroDoLimite } from '../db/limiteTaxa.js';
-import { config, SCOPE } from '../mcp/config.js';
+import { config, resolveIdentity, SCOPE } from '../mcp/config.js';
 import { execute } from '../mcp/data.js';
 export { config, allowedClients } from '../mcp/config.js';
 export { monthKeys } from '../mcp/data.js';
@@ -71,7 +71,12 @@ export async function handleMcp(req, env, identity, dependencies = {}) {
       const securitySchemes = [{type:'oauth2',scopes:[SCOPE]}];
       server.registerTool(name,{description,inputSchema,outputSchema:outputSchemas[name],annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true},_meta:{securitySchemes}},async args=>{
         try {
-          const data = await readTool(name,args,env,identity,dependencies.execute ?? execute);
+          const current=await resolveIdentity(env,identity.oauthProps);
+          if(!current)throw new Error('autorizacao_revogada');
+          const data = await readTool(name,args,env,current,dependencies.execute ?? execute);
+          const after=await resolveIdentity(env,identity.oauthProps);
+          // Uma remoção durante a consulta não pode liberar a resposta que estava em trânsito.
+          if(!after || current.papel!==after.papel || JSON.stringify(current.clientes)!==JSON.stringify(after.clientes))throw new Error('autorizacao_revogada');
           return {content:[{type:'text',text:JSON.stringify(data)}],structuredContent:data};
         } catch {
           return {isError:true,content:[{type:'text',text:'Consulta indisponível ou empresa não autorizada. Confira empresa, mês e dados no Cockpit. Nunca substitua dados ausentes por zero.'}]};

@@ -6,6 +6,9 @@ Piloto solicitado: projeto RELATÓRIOS MENSAIS, cliente Alandria.
 Não houve consulta a dados financeiros reais. Código e configuração versionados
 na branch feat/chatgpt-relatorios-mcp; publicação expressamente autorizada.
 
+A evolução administrativa foi implementada localmente; consulte
+[MCP-PERMISSOES.md](MCP-PERMISSOES.md) para uso, migração e consentimento.
+
 ## Compatibilidade e uso
 
 O ChatGPT Pro admite MCP personalizado para leitura/fetch.

@@ -48,11 +48,11 @@ export async function login(f,email='admin@example.test'){
  return res.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
 }
 
-/** Cliente OAuth fictício com callback exato da OpenAI; admite autenticação pública ou confidencial. */
-export async function authorize(f,{email,clients=[7],verifier='v'.repeat(50),decision='approve',scope='relatorios:read offline_access',authMethod='none'}={}){
- const registration=await f.fetch('https://mcp.example.test/oauth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_name:'Cliente de teste <script>inofensivo</script>',redirect_uris:['https://chatgpt.com/connector_platform_oauth_redirect'],token_endpoint_auth_method:authMethod,grant_types:['authorization_code','refresh_token'],response_types:['code']})});
- if(registration.status!==201)throw new Error(`Registro fictício falhou: ${registration.status} ${await registration.text()}`);
- const client=await registration.json();
+/** OAuth fictício público/confidencial; reutiliza cadastro para reconsentir ou pausa antes do envio para testar revogação. */
+export async function authorize(f,{email,clients=[7],verifier='v'.repeat(50),decision='approve',scope='relatorios:read offline_access',authMethod='none',client:existingClient,submitImmediately=true}={}){
+ const registration=existingClient?null:await f.fetch('https://mcp.example.test/oauth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({client_name:'Cliente de teste <script>inofensivo</script>',redirect_uris:['https://chatgpt.com/connector_platform_oauth_redirect'],token_endpoint_auth_method:authMethod,grant_types:['authorization_code','refresh_token'],response_types:['code']})});
+ if(registration&&registration.status!==201)throw new Error(`Registro fictício falhou: ${registration.status} ${await registration.text()}`);
+ const client=existingClient??await registration.json();
  const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)));const challenge=Buffer.from(bytes).toString('base64url');
  const params=new URLSearchParams({client_id:client.client_id,response_type:'code',redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect',scope,state:'estado-ficticio',code_challenge:challenge,code_challenge_method:'S256',resource:f.env.MCP_RESOURCE_URL});
  const session=await login(f,email);const consent=await f.fetch('https://mcp.example.test/oauth/authorize?'+params,{headers:{Cookie:session}});
@@ -60,10 +60,11 @@ export async function authorize(f,{email,clients=[7],verifier='v'.repeat(50),dec
  const handle=html.match(/name="handle" value="([^"]+)"/)?.[1];
  const user=html.match(/name="usuario" value="([^"]+)"/)?.[1];const version=html.match(/name="versao" value="([^"]+)"/)?.[1];
  const cookies=consent.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
- const form=new URLSearchParams({handle,usuario:user,versao:version,decision});for(const id of clients)form.append('cliente',String(id));
+ const revocation=html.match(/name="revogacao" value="([^"]+)"/)?.[1];
+ const form=new URLSearchParams({handle,usuario:user,versao:version,revogacao:revocation,decision});for(const id of clients)form.append('cliente',String(id));
  const submit=()=>f.fetch('https://mcp.example.test/oauth/authorize',{method:'POST',headers:{Origin:'https://mcp.example.test','Content-Type':'application/x-www-form-urlencoded',Cookie:session+'; '+cookies},body:form.toString()});
- const approved=await submit();
- return {client,approved,submit,html,session,params,verifier,referrerPolicy:consent.headers.get('Referrer-Policy'),csp:consent.headers.get('Content-Security-Policy'),code:new URL(approved.headers.get('Location')??'https://example.test').searchParams.get('code')};
+ const approved=submitImmediately?await submit():null;
+ return {client,approved,submit,html,session,params,verifier,referrerPolicy:consent.headers.get('Referrer-Policy'),csp:consent.headers.get('Content-Security-Policy'),code:new URL(approved?.headers.get('Location')??'https://example.test').searchParams.get('code')};
 }
 
 /** Troca PKCE usando somente endpoints locais do fixture; credenciais não saem do processo. */

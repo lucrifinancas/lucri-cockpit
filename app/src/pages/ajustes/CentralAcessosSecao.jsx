@@ -6,6 +6,7 @@ import { useActiveClient } from '../../context/ClientContext';
 import { useConfirmLeave, usePendingChanges } from '../../hooks/usePendingChanges';
 import { SecaoHeader } from './comum';
 import './CentralAcessosSecao.css';
+import McpAcessos from './McpAcessos';
 
 const roles={master:'Administrador',analista:'Equipe Lucri',cliente:'Cliente'};
 const blank={nome:'',email:'',papel:'cliente',cliente_id:'',ativo:true};
@@ -37,6 +38,7 @@ export default function CentralAcessosSecao({icone}) {
  const users=data?.usuarios.filter(u=>(role==='todos'||u.papel===role)&&`${u.nome} ${u.email} ${u.empresa||''}`.toLocaleLowerCase('pt-BR').includes(query.trim().toLocaleLowerCase('pt-BR')))??[];
  return <>
   <SecaoHeader icone={icone} titulo="Central de acessos" descricao="Gerencie os logins da equipe Lucri e de todas as empresas clientes." />
+  <McpAcessos users={data?.usuarios??[]} onChanged={()=>setRevision(v=>v+1)} />
   <section className="aj-card">
    <h3 className="aj-card-titulo">Criar acesso</h3>
    <p className="aj-hint">Autorize o e-mail e escolha o perfil. Não é preciso definir nem compartilhar uma senha.</p>
@@ -64,14 +66,14 @@ export default function CentralAcessosSecao({icone}) {
     <button type="button" className="aj-btn-util" disabled={Boolean(busy)||!u.ativo} onClick={()=>reset(u)}>{busy===u.id?'Enviando…':'Enviar redefinição de senha'}</button></div></div>
     {editing===u.id&&<EditAccess key={`${u.id}-${u.sessao_versao}`} user={u} clients={clients} onSaved={()=>{setEditing(null);setRevision(v=>v+1);setMessage('Permissões atualizadas. As sessões anteriores foram encerradas.');}} />}
    </li>)}</ul>
-   <p className="aj-hint">Sua própria conta não pode ser desativada nem ter as permissões alteradas por aqui. Alterações de acesso encerram as sessões anteriores da pessoa.</p>
+   <p className="aj-hint">Nesta lista, sua própria conta não pode ser desativada nem ter o perfil de acesso alterado. Alterações de perfil ou situação encerram as sessões anteriores da pessoa.</p>
   </section>
   {data?.convites.length>0&&<section className="aj-card"><h3 className="aj-card-titulo">Convites aguardando primeiro acesso</h3><p className="aj-hint">Estes e-mails já podem entrar com Google. Você também pode preparar a conta antes do primeiro acesso.</p><ul className="central-user-list">{data.convites.map(v=><li key={v.id} className="central-user-row"><div><strong>{v.email}</strong><p className="aj-hint">{v.empresa}</p></div><button type="button" className="aj-btn-util" disabled={Boolean(busy)} onClick={()=>{if(confirmLeave()){setDraft({...blank,email:v.email,cliente_id:String(v.cliente_id)});window.scrollTo({top:0,behavior:'smooth'});}}}>Preparar conta</button></li>)}</ul></section>}
   <details className="aj-card"><summary className="central-audit-summary">Histórico da central de acessos</summary>
    {auditError&&<p className="aj-hint aj-erro" role="alert">{auditError}</p>}
    {!audit&&!auditError&&<p className="aj-hint">Carregando histórico…</p>}
    {audit?.length===0&&<p className="aj-hint">Nenhuma alteração registrada ainda.</p>}
-   <ul className="central-user-list">{audit?.map(a=><li key={a.id}><strong>{{usuario_criado:'Conta criada',acesso_alterado:'Permissões alteradas',redefinicao_enviada:'Redefinição enviada'}[a.acao]||a.acao}</strong><p className="aj-hint">{a.usuario_email} · por {a.ator_email} · {formatBusinessTimestamp(a.criado_em, { dateStyle: 'short', timeStyle: 'short' })}</p></li>)}</ul>
+   <ul className="central-user-list">{audit?.map(a=><li key={a.id}><strong>{{usuario_criado:'Conta criada',acesso_alterado:'Permissões alteradas',redefinicao_enviada:'Redefinição enviada',mcp_importado:'Permissões do ChatGPT importadas',mcp_gestao_ativada:'Gerenciamento do ChatGPT ativado',mcp_permissoes_alteradas:'Permissões do ChatGPT alteradas',mcp_revogado:'Acesso ao ChatGPT revogado'}[a.acao]||a.acao}</strong><p className="aj-hint">{a.usuario_email} · por {a.ator_email} · {formatBusinessTimestamp(a.criado_em, { dateStyle: 'short', timeStyle: 'short' })}</p></li>)}</ul>
   </details>
  </>;
 }

@@ -4,6 +4,7 @@ import { lerSessaoValida } from '../auth/sessao.js';
 import { dentroDoLimite } from '../db/limiteTaxa.js';
 import { config, allowedClients, resolveIdentity, SCOPE } from './config.js';
 import { handleMcp } from '../routes/mcpRelatorios.js';
+import { mcpGrant } from '../db/mcpPermissoes.js';
 
 /** Escapa todas as variáveis da tela de consentimento, incluindo nomes auto-declarados pelo cliente OAuth. */
 const escape = value => String(value ?? '').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
@@ -34,8 +35,8 @@ function consentApp(cfg) {
       const login=new URL('/login',c.env.APP_URL).href;
       return page(`<h1>Conectar Lucri Cockpit</h1><p>Entre com sua conta do Cockpit. Depois volte a esta guia e continue.</p><p><a href="${escape(login)}" target="_blank" rel="noopener noreferrer">Entrar no Cockpit</a></p><a href="${escape(req.url)}">Já entrei, continuar</a>`,undefined,401);
     }
-    const grant=cfg.grants.find(g=>g.usuario_id===user.sub);
-    const identity=await resolveIdentity(c.env,{usuario_id:user.sub,sessao_versao:user.versao,clientes:allowedClients(grant,{...user,id:user.sub,ativo:1,sessao_versao:user.versao})});
+    const grant=await mcpGrant(c.env,user.sub);
+    const identity=await resolveIdentity(c.env,{usuario_id:user.sub,sessao_versao:user.versao,revogacao_versao:grant?.revogacao_versao??0,clientes:allowedClients(grant,{...user,id:user.sub,ativo:1,sessao_versao:user.versao})});
     if (!identity) return page('<h1>Acesso não autorizado</h1><p>Sua conta não possui uma autorização MCP vigente. Peça à administração da Lucri.</p>',undefined,403);
     const oauth=c.env.OAUTH_PROVIDER;
     try {
@@ -44,15 +45,14 @@ function consentApp(cfg) {
         if (auth.resource!==cfg.resource || auth.codeChallengeMethod!=='S256' || !auth.codeChallenge || auth.scope.some(s=>![SCOPE,'offline_access'].includes(s)) || !auth.scope.includes(SCOPE)) return page('<h1>Pedido não autorizado</h1><p>O pedido deve usar PKCE S256 e acesso somente de leitura para este servidor.</p>',undefined,400);
         if (!cfg.redirects.includes(auth.redirectUri)) return page('<h1>Destino não autorizado</h1>',undefined,400);
         const details=await oauth.describeConsent(auth);
-        const placeholders=identity.clientes.map(()=>'?').join(',');
-        const {results}=await c.env.DB.prepare(`SELECT id,nome FROM clientes WHERE id IN (${placeholders}) ORDER BY nome`).bind(...identity.clientes).all();
+        const {results}=await c.env.DB.prepare('SELECT id,nome FROM clientes WHERE id IN (SELECT value FROM json_each(?)) ORDER BY nome').bind(JSON.stringify(identity.clientes)).all();
         const consent=await oauth.beginConsent(auth);
-        return page(`<h1>Autorizar leitura de relatórios</h1><p>Conta do Cockpit: <strong>${escape(user.email)}</strong>.</p><p>Aplicativo: <strong>${escape(details.clientName)}</strong>. O nome é informado pelo aplicativo; o destino autorizado é <strong>${escape(details.redirectHost)}</strong>.</p><p>Permissão: somente consultar dados financeiros das empresas selecionadas. Não permite alterar lançamentos, categorias ou conexões. Inclui renovação do acesso quando solicitada.</p><form method="post"><input type="hidden" name="handle" value="${escape(consent.handle)}"><input type="hidden" name="usuario" value="${user.sub}"><input type="hidden" name="versao" value="${user.versao}"><fieldset><legend>Selecione as empresas autorizadas</legend>${results.map(row=>`<label><input type="checkbox" name="cliente" value="${row.id}"> ${escape(row.nome)}</label>`).join('')}</fieldset><p>Vencimento não é liquidação. Saldos históricos não são disponibilizados. Meses sem cálculo não equivalem a zero.</p><button name="decision" value="approve">Autorizar leitura</button><button name="decision" value="deny">Recusar</button></form>`,consent.headers,200,auth.redirectUri);
+        return page(`<h1>Autorizar leitura de relatórios</h1><p>Conta do Cockpit: <strong>${escape(user.email)}</strong>.</p><p>Aplicativo: <strong>${escape(details.clientName)}</strong>. O nome é informado pelo aplicativo; o destino autorizado é <strong>${escape(details.redirectHost)}</strong>.</p><p>Permissão: somente consultar dados financeiros das empresas selecionadas. Não permite alterar lançamentos, categorias ou conexões. Inclui renovação do acesso quando solicitada.</p><form method="post"><input type="hidden" name="handle" value="${escape(consent.handle)}"><input type="hidden" name="usuario" value="${user.sub}"><input type="hidden" name="versao" value="${user.versao}"><input type="hidden" name="revogacao" value="${identity.revogacaoVersao}"><fieldset><legend>Selecione as empresas autorizadas</legend>${results.map(row=>`<label><input type="checkbox" name="cliente" value="${row.id}"> ${escape(row.nome)}</label>`).join('')}</fieldset><p>Vencimento não é liquidação. Saldos históricos não são disponibilizados. Meses sem cálculo não equivalem a zero.</p><button name="decision" value="approve">Autorizar leitura</button><button name="decision" value="deny">Recusar</button></form>`,consent.headers,200,auth.redirectUri);
       }
       if (req.headers.get('Origin')!==cfg.issuer || !req.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')) return page('<h1>Pedido inválido</h1>',undefined,403);
       const text=await req.text();if (new TextEncoder().encode(text).length>16384) return page('<h1>Pedido excessivo</h1>',undefined,413);
       const form=new URLSearchParams(text),handle=form.get('handle');
-      if (form.get('usuario')!==String(user.sub) || form.get('versao')!==String(user.versao)) return page('<h1>A conta mudou</h1><p>Reinicie a autorização na conta desejada.</p>',undefined,403);
+      if (form.get('usuario')!==String(user.sub) || form.get('versao')!==String(user.versao) || form.get('revogacao')!==String(identity.revogacaoVersao)) return page('<h1>A conta mudou</h1><p>Reinicie a autorização na conta desejada.</p>',undefined,403);
       if (form.get('decision')==='deny') {
         const denied=await oauth.denyConsent(req,handle);
         return new Response(null,{status:302,headers:denied.headers});
@@ -62,7 +62,7 @@ function consentApp(cfg) {
       const approved=await oauth.approveConsent(req,handle);
       const auth=approved.request;
       if (auth.resource!==cfg.resource || auth.codeChallengeMethod!=='S256' || !auth.scope.includes(SCOPE) || auth.scope.some(s=>![SCOPE,'offline_access'].includes(s)) || !cfg.redirects.includes(auth.redirectUri)) return page('<h1>Pedido não autorizado</h1>',approved.headers,400);
-      const {redirectTo}=await oauth.completeAuthorization({request:auth,userId:String(user.sub),metadata:{label:'Lucri relatórios somente leitura'},scope:auth.scope,props:{usuario_id:user.sub,sessao_versao:user.versao,clientes:clients}});
+      const {redirectTo}=await oauth.completeAuthorization({request:auth,userId:String(user.sub),metadata:{label:'Lucri relatórios somente leitura'},scope:auth.scope,props:{usuario_id:user.sub,sessao_versao:user.versao,clientes:clients,revogacao_versao:identity.revogacaoVersao}});
       approved.headers.set('Location',redirectTo);
       return new Response(null,{status:302,headers:approved.headers});
     } catch (error) {

@@ -18,6 +18,7 @@ import { limparRegistros } from "./db/registros.js";
 import { limparLimitesAntigos } from './db/limiteTaxa.js';
 import { perfisRoutes } from './routes/perfis.js';
 import { centralAcessosRoutes } from './routes/centralAcessos.js';
+import { mcpAcessosRoutes } from './routes/mcpAcessos.js';
 
 const app = new Hono();
 app.use('*', observarRequisicao);
@@ -76,6 +77,7 @@ app.route('/api/registros', registrosRoutes);
 app.route('/api/clientes', auditoriaRoutes);
 app.route('/api', perfisRoutes);
 app.route('/api/central-acessos', centralAcessosRoutes);
+app.route('/api/central-acessos/mcp', mcpAcessosRoutes);
 
 export default {
   /** Rotas MCP isoladas; desligadas por padrão e sem enfraquecer CSRF/CORS do Cockpit. */

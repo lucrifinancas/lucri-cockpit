@@ -47,8 +47,7 @@ function aggregate(rows, subcategory) {
 /** Executa consultas após validar o tenant; não grava histórico ou lançamentos financeiros. */
 export async function execute(name, a, env, identity) {
   if (name === "listar_clientes_autorizados") {
-    const placeholders = identity.clientes.map(() => "?").join(",");
-    const { results } = await env.DB.prepare("SELECT id, nome FROM clientes WHERE id IN (" + placeholders + ") ORDER BY nome").bind(...identity.clientes).all();
+    const { results } = await env.DB.prepare("SELECT id, nome FROM clientes WHERE id IN (SELECT value FROM json_each(?)) ORDER BY nome").bind(JSON.stringify(identity.clientes)).all();
     return { clientes: results.filter(Boolean).map(({ id, nome }) => ({ id, nome })) };
   }
   if (!identity.clientes.includes(a.cliente_id)) throw new Error("sem_acesso");

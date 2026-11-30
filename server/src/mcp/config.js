@@ -1,19 +1,18 @@
 import { buscarUsuarioPorId } from '../db/usuarios.js';
+import { legacyGrants } from './legacy.js';
+import { mcpGrant } from '../db/mcpPermissoes.js';
 
 /** O único escopo concedido dá acesso a consultas, nunca a operações financeiras de escrita. */
 export const SCOPE = 'relatorios:read';
 
-/** Valida configuração opt-in e vínculos explícitos; nenhum usuário recebe todas as empresas por padrão. */
+/** Valida transporte opt-in; a autorização efetiva é lida do D1 ou do legado em cada chamada. */
 export function config(env) {
   if (env.MCP_ENABLED !== 'true' || !env.OAUTH_KV || !env.DB) return null;
   try {
     const resource = new URL(env.MCP_RESOURCE_URL);
     if (resource.protocol !== 'https:' || resource.username || resource.password || resource.hash || resource.search || resource.pathname !== '/mcp') return null;
-    const grants = JSON.parse(env.MCP_GRANTS_JSON);
-    if (!Array.isArray(grants) || !grants.length || grants.length > 200) return null;
-    const validId = id => Number.isSafeInteger(id) && id > 0;
-    if (grants.some(g => !validId(g?.usuario_id) || !validId(g.sessao_versao) || !Array.isArray(g.clientes) || !g.clientes.length || g.clientes.length > 100 || g.clientes.some(id => !validId(id)))) return null;
-    if (new Set(grants.map(g => g.usuario_id)).size !== grants.length) return null;
+    // A autoridade pode estar no D1; o secret legado não é obrigatório após a migração.
+    const grants = legacyGrants(env) ?? [];
     const redirects = env.MCP_REDIRECT_URIS_JSON ? JSON.parse(env.MCP_REDIRECT_URIS_JSON) : ['https://chatgpt.com/connector_platform_oauth_redirect'];
     if (!Array.isArray(redirects) || !redirects.length || redirects.length > 10 || redirects.some(raw => {
       const u = new URL(raw); return u.origin !== 'https://chatgpt.com' || u.username || u.password || u.hash || u.search || !(u.pathname === '/connector_platform_oauth_redirect' || /^\/connector\/oauth\/[a-zA-Z0-9_-]+$/.test(u.pathname));
@@ -33,9 +32,11 @@ export function allowedClients(grant, user) {
 export async function resolveIdentity(env, props) {
   const cfg = config(env);
   if (!cfg || !props || !Number.isSafeInteger(props.usuario_id) || !Array.isArray(props.clientes)) return null;
-  const grant = cfg.grants.find(g => g.usuario_id === props.usuario_id);
+  if (props.clientes.length>1000 || props.clientes.some(id=>!Number.isSafeInteger(id)||id<=0)) return null;
+  const grant = await mcpGrant(env,props.usuario_id);
+  if (!grant || (props.revogacao_versao??0)!==grant.revogacao_versao) return null;
   const user = await buscarUsuarioPorId(env.DB, props.usuario_id);
   if (!user || props.sessao_versao !== user.sessao_versao) return null;
   const clients = allowedClients(grant, user).filter(id => props.clientes.includes(id));
-  return clients.length ? { clientes: clients, usuarioId: user.id, papel: user.papel, versao: user.sessao_versao } : null;
+  return clients.length ? { clientes: clients, usuarioId: user.id, papel: user.papel, versao: user.sessao_versao, revogacaoVersao: grant.revogacao_versao, oauthProps: {usuario_id:user.id,sessao_versao:user.sessao_versao,clientes:props.clientes,revogacao_versao:grant.revogacao_versao} } : null;
 }

@@ -13,6 +13,8 @@ const app='https://cockpit.other.test:8844';
 f.env.APP_URL=app;f.env.MCP_RESOURCE_URL=api+'/mcp';
 // Piloto sintético: um único usuário e uma empresa; nenhum dado cadastral real.
 f.env.MCP_GRANTS_JSON=JSON.stringify([{usuario_id:1,sessao_versao:1,clientes:[7]}]);
+// Ative somente na reprodução administrativa para povoar 28 cadastros fictícios.
+if(process.env.MCP_BROWSER_CLIENTS==='28'){for(let id=9;id<=34;id++)f.sql.prepare('INSERT INTO clientes(id,nome)VALUES(?,?)').run(id,'Empresa Fictícia '+String(id).padStart(2,'0'));}
 const events=[];
 let verifier='v'.repeat(50),clientId;
 const webRoot=resolve('/private/tmp/lucri-mcp-browser-app');

@@ -1,0 +1,16 @@
+.mcp-access > .aj-hint { margin-bottom: 18px; }
+.mcp-access-person, .mcp-access-toolbar { display: flex; gap: 16px; align-items: end; flex-wrap: wrap; margin-block: 20px; }
+.mcp-access-person > label, .mcp-access-toolbar > label { flex: 1; min-width: min(100%, 220px); }
+.mcp-access-person select { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--bg-app); color: var(--text-primary); font: inherit; }
+.mcp-access select:focus-visible, .mcp-access input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.mcp-access-toggle { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.mcp-access input[type=checkbox] { width: 20px; height: 20px; flex: 0 0 20px; accent-color: var(--accent); }
+.mcp-access-companies { min-width: 0; padding: 0; margin-block: 24px; border: 0; }
+.mcp-access-companies legend { font-weight: 600; }
+.mcp-access-company-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 4px 20px; margin-block: 12px; }
+.mcp-access-company-list label { display: flex; gap: 12px; align-items: center; min-height: 44px; padding-block: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.mcp-access-companies:disabled label, .mcp-access-toggle:has(input:disabled) { cursor: default; }
+.mcp-access-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.mcp-access button { min-height: 44px; }
+.mcp-access-migration { padding-block: 8px; }
+@media (max-width: 600px) { .mcp-access-person { align-items: stretch; } .mcp-access-person > label { flex-basis: 100%; } .mcp-access-actions { align-items: stretch; } }
