@@ -161,7 +161,7 @@ Secrets existentes e cron preservados. Frontend idêntico à base publicada.
 Taplo e mado indisponíveis; TOML validado pelo Wrangler e Markdown revisado manualmente.
 
 
-## Atualização preparada: origem e redirecionamento do consentimento
+## Atualização publicada: origem e redirecionamento do consentimento
 
 Reprodução em Chrome real, com frontend React, servidor OAuth e cadastros
 fictícios em HTTPS e sites diferentes: login bem-sucedido, cookie presente,
@@ -189,6 +189,10 @@ bundle Worker em dry-run; npm audit sem vulnerabilidades conhecidas.
 Evidências: output/mcp-origin-fix e output/playwright/mcp-origin.
 Servidor de reprodução manual: server/dev/mcp-browser-fixture.mjs; usa
 certificados efêmeros e build do frontend com VITE_API_URL local.
-Atualização apenas preparada; não foi publicada. O rollback deve usar a
-versão ativa confirmada antes do próximo deploy, preservando OAUTH_KV.
+Atualização publicada com autorização explícita. Versão ativa da correção:
+a7cf89cf-634f-4968-b546-4a3569759e61, código a36f920. Onze verificações HTTP
+de produção aprovadas, incluindo a nova política same-origin e a recusa de
+Origin null na API e no OAuth. Secret de vínculos e KV preservados; DRE false.
+Rollback desta atualização: 28dfa1b4-2855-4cdd-b87f-e8c7ec4aacb9, preservando
+OAUTH_KV. Conexão final da conta Pro aguarda nova tentativa pelo usuário.
 Markdown revisado manualmente; mado indisponível.
