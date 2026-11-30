@@ -159,3 +159,36 @@ Pós-publicação: saúde e descobertas 200; token ausente/inválido, API sem se
 e consentimento sem sessão 401; origem indevida 403; callback indevido 400.
 Secrets existentes e cron preservados. Frontend idêntico à base publicada.
 Taplo e mado indisponíveis; TOML validado pelo Wrangler e Markdown revisado manualmente.
+
+
+## Atualização preparada: origem e redirecionamento do consentimento
+
+Reprodução em Chrome real, com frontend React, servidor OAuth e cadastros
+fictícios em HTTPS e sites diferentes: login bem-sucedido, cookie presente,
+POST do consentimento com Origin null e resposta 403 antes da correção.
+A política no-referrer da própria tela causava a origem opaca no formulário.
+Alterada somente essa tela para Referrer-Policy same-origin; Origin null
+continua recusado tanto no MCP quanto na API normal.
+
+O navegador revelou também que form-action self bloqueava o redirecionamento
+após o POST. A CSP do consentimento inclui agora somente seu callback exato,
+previamente validado na allowlist; as demais páginas continuam restritas a self.
+Não houve mudança em csrf.js, origem.js, cookies, grants, DRE ou infraestrutura.
+
+Depois: POST com origem canônica, resposta 302, troca PKCE 200 e consulta MCP
+200 contendo somente a empresa fictícia autorizada. O navegador chegou ao
+callback do ChatGPT sem erro CSP e sem Referer. O ChatGPT recusou o código
+sintético, esperado fora de um pedido real da conta Pro; não representa
+validação autenticada daquela conta. Erros iniciais do capturador SSE e da
+interceptação da CLI foram isolados ao fixture e não ao Worker.
+Cookie de sessão observado: HttpOnly, Secure e SameSite=None. Cookie de
+consentimento: HttpOnly, Secure e SameSite=Lax. Nenhum valor foi registrado.
+
+Validação: 287 testes aprovados, incluindo três regressões novas; lint limpo;
+bundle Worker em dry-run; npm audit sem vulnerabilidades conhecidas.
+Evidências: output/mcp-origin-fix e output/playwright/mcp-origin.
+Servidor de reprodução manual: server/dev/mcp-browser-fixture.mjs; usa
+certificados efêmeros e build do frontend com VITE_API_URL local.
+Atualização apenas preparada; não foi publicada. O rollback deve usar a
+versão ativa confirmada antes do próximo deploy, preservando OAUTH_KV.
+Markdown revisado manualmente; mado indisponível.

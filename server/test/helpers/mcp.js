@@ -63,7 +63,7 @@ export async function authorize(f,{email,clients=[7],verifier='v'.repeat(50),dec
  const form=new URLSearchParams({handle,usuario:user,versao:version,decision});for(const id of clients)form.append('cliente',String(id));
  const submit=()=>f.fetch('https://mcp.example.test/oauth/authorize',{method:'POST',headers:{Origin:'https://mcp.example.test','Content-Type':'application/x-www-form-urlencoded',Cookie:session+'; '+cookies},body:form.toString()});
  const approved=await submit();
- return {client,approved,submit,html,session,params,verifier,code:new URL(approved.headers.get('Location')??'https://example.test').searchParams.get('code')};
+ return {client,approved,submit,html,session,params,verifier,referrerPolicy:consent.headers.get('Referrer-Policy'),csp:consent.headers.get('Content-Security-Policy'),code:new URL(approved.headers.get('Location')??'https://example.test').searchParams.get('code')};
 }
 
 /** Troca PKCE usando somente endpoints locais do fixture; credenciais não saem do processo. */

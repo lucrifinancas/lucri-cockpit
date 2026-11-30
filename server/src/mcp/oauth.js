@@ -8,11 +8,16 @@ import { handleMcp } from '../routes/mcpRelatorios.js';
 /** Escapa todas as variáveis da tela de consentimento, incluindo nomes auto-declarados pelo cliente OAuth. */
 const escape = value => String(value ?? '').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 
-/** HTML sem scripts, sem recursos externos e sem possibilidade de enquadramento por outro site. */
-function page(body, headers = new Headers(), status = 200) {
+/** HTML sem scripts/iframes; só o consentimento admite seu callback OAuth exato no redirecionamento do POST. */
+function page(body, headers = new Headers(), status = 200, formRedirect = null) {
   headers.set('Content-Type','text/html; charset=utf-8');headers.set('Cache-Control','no-store');
-  headers.set('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
-  headers.set('Referrer-Policy','no-referrer');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','DENY');
+  // Chrome aplica form-action também à cadeia de redirecionamento do POST. O destino
+  // adicional só é passado após validar callback exato contra a configuração privada.
+  const formAction = formRedirect ? "'self' " + new URL(formRedirect).href : "'self'";
+  headers.set('Content-Security-Policy',`default-src 'none'; style-src 'unsafe-inline'; form-action ${formAction}; frame-ancestors 'none'; base-uri 'none'`);
+  // no-referrer transforma Origin do POST HTML em null. same-origin preserva o POST
+  // interno protegido por CSRF e omite Referer (inclusive o pedido OAuth) ao sair do site.
+  headers.set('Referrer-Policy','same-origin');headers.set('X-Content-Type-Options','nosniff');headers.set('X-Frame-Options','DENY');
   return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Autorizar Lucri Cockpit</title><style>body{font:16px system-ui;color:#010116;background:#f4f5f7;margin:0;padding:24px}main{max-width:640px;margin:40px auto;background:white;border:1px solid #e5e4e7;border-radius:16px;padding:24px;overflow-wrap:anywhere}label{display:block;padding:12px 0}button,a{font:inherit}button{padding:12px 18px;margin:8px 8px 0 0;border:1px solid #55566b;border-radius:8px;background:#fff;cursor:pointer}button[value=approve]{background:#00eb85}input{width:20px;height:20px;vertical-align:middle}a{color:#00758a}:focus-visible{outline:3px solid #00758a;outline-offset:3px}</style><main>${body}</main></html>`,{status,headers});
 }
 
@@ -42,7 +47,7 @@ function consentApp(cfg) {
         const placeholders=identity.clientes.map(()=>'?').join(',');
         const {results}=await c.env.DB.prepare(`SELECT id,nome FROM clientes WHERE id IN (${placeholders}) ORDER BY nome`).bind(...identity.clientes).all();
         const consent=await oauth.beginConsent(auth);
-        return page(`<h1>Autorizar leitura de relatórios</h1><p>Conta do Cockpit: <strong>${escape(user.email)}</strong>.</p><p>Aplicativo: <strong>${escape(details.clientName)}</strong>. O nome é informado pelo aplicativo; o destino autorizado é <strong>${escape(details.redirectHost)}</strong>.</p><p>Permissão: somente consultar dados financeiros das empresas selecionadas. Não permite alterar lançamentos, categorias ou conexões. Inclui renovação do acesso quando solicitada.</p><form method="post"><input type="hidden" name="handle" value="${escape(consent.handle)}"><input type="hidden" name="usuario" value="${user.sub}"><input type="hidden" name="versao" value="${user.versao}"><fieldset><legend>Selecione as empresas autorizadas</legend>${results.map(row=>`<label><input type="checkbox" name="cliente" value="${row.id}"> ${escape(row.nome)}</label>`).join('')}</fieldset><p>Vencimento não é liquidação. Saldos históricos não são disponibilizados. Meses sem cálculo não equivalem a zero.</p><button name="decision" value="approve">Autorizar leitura</button><button name="decision" value="deny">Recusar</button></form>`,consent.headers);
+        return page(`<h1>Autorizar leitura de relatórios</h1><p>Conta do Cockpit: <strong>${escape(user.email)}</strong>.</p><p>Aplicativo: <strong>${escape(details.clientName)}</strong>. O nome é informado pelo aplicativo; o destino autorizado é <strong>${escape(details.redirectHost)}</strong>.</p><p>Permissão: somente consultar dados financeiros das empresas selecionadas. Não permite alterar lançamentos, categorias ou conexões. Inclui renovação do acesso quando solicitada.</p><form method="post"><input type="hidden" name="handle" value="${escape(consent.handle)}"><input type="hidden" name="usuario" value="${user.sub}"><input type="hidden" name="versao" value="${user.versao}"><fieldset><legend>Selecione as empresas autorizadas</legend>${results.map(row=>`<label><input type="checkbox" name="cliente" value="${row.id}"> ${escape(row.nome)}</label>`).join('')}</fieldset><p>Vencimento não é liquidação. Saldos históricos não são disponibilizados. Meses sem cálculo não equivalem a zero.</p><button name="decision" value="approve">Autorizar leitura</button><button name="decision" value="deny">Recusar</button></form>`,consent.headers,200,auth.redirectUri);
       }
       if (req.headers.get('Origin')!==cfg.issuer || !req.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')) return page('<h1>Pedido inválido</h1>',undefined,403);
       const text=await req.text();if (new TextEncoder().encode(text).length>16384) return page('<h1>Pedido excessivo</h1>',undefined,413);

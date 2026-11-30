@@ -98,3 +98,33 @@ test('cliente confidencial exige seu segredo além do PKCE',async t=>{
  const valid=await exchange(f,a,{client_secret:a.client.client_secret});assert.equal(valid.status,200);
  const tokens=await valid.json();assert.equal((await rpc(f,tokens.access_token,'tools/list')).status,200);
 });
+
+
+test('política da página preserva Origin no formulário interno sem revelar o pedido a outro site',async t=>{
+ const f=await fixture(t);
+ const unauth=await f.fetch('https://mcp.example.test/oauth/authorize');
+ assert.equal(unauth.headers.get('Referrer-Policy'),'same-origin');
+ assert.match(unauth.headers.get('Content-Security-Policy'),/form-action 'self'/);
+ const a=await authorize(f);assert.equal(a.referrerPolicy,'same-origin');assert.equal(a.approved.status,302);
+ const formAction=a.csp.split(';').map(s=>s.trim()).find(s=>s.startsWith('form-action'));
+ assert.equal(formAction,"form-action 'self' https://chatgpt.com/connector_platform_oauth_redirect");
+ assert.ok(!a.csp.includes('https://chatgpt.com/connector/oauth/'));
+ assert.ok(!a.csp.includes('*'));
+ assert.equal(unauth.headers.get('Content-Security-Policy').split(';').map(s=>s.trim()).find(s=>s.startsWith('form-action')),"form-action 'self'");
+});
+
+test('Origin null, ausente ou externo não autoriza formulário OAuth mesmo com cookie válido',async t=>{
+ const f=await fixture(t),a=await authorize(f);
+ for(const origin of ['null','https://atacante.example.test','https://app.example.test',null]){
+  const res=await f.fetch('https://mcp.example.test/oauth/authorize',{method:'POST',headers:{...(origin?{Origin:origin}:{}),'Content-Type':'application/x-www-form-urlencoded',Cookie:a.session},body:'decision=approve&cliente=7'});
+  assert.equal(res.status,403,`Origem recusada: ${origin}`);
+ }
+});
+
+test('correção OAuth não amplia CSRF da API normal para origem do MCP ou Origin null',async t=>{
+ const f=await fixture(t);
+ for(const origin of ['null','https://mcp.example.test',null]){
+  const res=await f.fetch('https://mcp.example.test/api/auth/login',{method:'POST',headers:{...(origin?{Origin:origin}:{}),'Content-Type':'application/json'},body:JSON.stringify({email:'admin@example.test',senha:'senha-ficticia-segura'})});
+  assert.equal(res.status,403);
+ }
+});
