@@ -1,7 +1,8 @@
 # Permissões do ChatGPT na Central de Acessos
 
-Implementação local pronta para revisão. Não houve publicação nem aplicação
-0018 em produção. Nenhuma consulta financeira real foi feita nesta etapa.
+Publicado com autorização do usuário: migração 0018, Worker e frontend.
+A importação dos vínculos atuais é feita pelo administrador no botão da Central.
+Nenhuma consulta financeira real foi feita nesta etapa.
 A conferência cadastral encontrou 5 clientes; os demais ainda serão cadastrados,
 conforme informado pelo usuário. A interface foi validada com 28 cadastros fictícios.
 
@@ -43,7 +44,7 @@ O histórico da Central registra ator, usuário, request ID, antes/depois e IDs
 adicionados/removidos. Nenhum segredo ou dado financeiro entra nessa auditoria.
 DRE permanece desativada; credenciais e conexões Conta Azul não foram alteradas.
 
-## Migração e publicação pendentes de aprovação
+## Migração e publicação
 
 A migração 0018 cria apenas mcp_config, mcp_permissoes e mcp_empresas.
 Criar as tabelas não muda a autoridade das permissões. Antes da importação,
@@ -54,6 +55,14 @@ banco na mesma transação auditada. Versão inicial de revogação zero preserv
 as concessões antigas, que ainda não carregam esse campo. Repetir a importação
 não reativa vínculos nem duplica auditoria. Após ativar o banco, não existe
 fallback para o secret, mesmo se o vínculo for revogado ou inexistente.
+
+Etapas 1–3 executadas; etapas 4–5 são ações do administrador pela Central.
+Worker: 677fd6aa-aef7-401d-95c3-1d23bd1bdfb0. Código: 2e7a997.
+Frontend: https://9b4cc11c.lucri-cockpit.pages.dev, publicado em produção.
+Na validação pós-publicação, o gerenciamento ainda não havia sido importado;
+a conexão MCP existente permaneceu autenticada e retornou somente Alandria.
+Dez verificações HTTP/estáticas de produção passaram, incluindo bloqueios
+administrativos, origem null e a versão nova no domínio oficial.
 
 Ordem de publicação:
 
@@ -92,7 +101,8 @@ separadamente sem apagar vínculos. Não descartar tabelas para fazer rollback.
 - Lint, detector visual, build Vite e bundle Worker em dry-run aprovados.
 - Vite mantém aviso preexistente de chunk acima de 500 kB.
 - Testes Node adaptam a classe-base cloudflare:workers; runtime nativo local
-  continua indisponível neste macOS. Validação D1/Cloudflare pós-publicação pendente.
+  continua indisponível neste macOS. Migração e leitura cadastral autenticada validadas no Cloudflare após publicar;
+  alterações administrativas reais aguardam ação do usuário na Central.
 - Evidências locais em output/mcp-admin-release. Testes não provam segurança completa.
 
 Markdown revisado manualmente; mado indisponível. Nenhuma dependência nova.
