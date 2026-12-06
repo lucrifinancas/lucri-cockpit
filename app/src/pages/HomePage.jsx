@@ -151,7 +151,7 @@ function buildAgeing(lancamentos) {
     }));
 }
 
-/** Visão financeira por vencimento, com categorias brutas e diferenças visíveis. */
+/** Visão por vencimento, com categorias brutas e avisos de origem explícitos. */
 export default function HomePage() {
   const [analise, setAnalise] = useState("receitas");
   const { user } = useAuth();
@@ -416,7 +416,7 @@ export default function HomePage() {
         </p>
       </header>
 
-      <p className="section-empty">Base do período: vencimento dos títulos. Os valores pagos são acumulados desses títulos; não representam liquidações por data de pagamento.</p>
+      <p className="home-period-note"><strong>Como ler estes valores</strong><span>Base do período: vencimento dos títulos. Os valores pagos são acumulados desses títulos; não representam liquidações por data de pagamento.</span></p>
       {/* 1. O que está acontecendo agora? */}
       <div className="home-kpis">
         {isVisible("saldoConta") && (
@@ -591,7 +591,7 @@ export default function HomePage() {
       </div>
 
       {/* 5. Para onde vai o dinheiro? */}
-      <div className="home-par home-cap-longe">
+      <div className="home-par home-categories home-cap-longe">
         <section className="home-card" aria-labelledby="home-cat-rec">
           <header className="home-card-head">
             <h2 className="section-title" id="home-cat-rec">
@@ -599,8 +599,6 @@ export default function HomePage() {
             </h2>
             <span className="home-card-period">{periodo}</span>
           </header>
-          {conciliacaoReceitas.state === 'divergente' && <p className="pending-notice" role="status">Diferença entre a origem e os lançamentos: {conciliacaoReceitas.difference > 0 ? '+' : ''}{fmtBRL.format(conciliacaoReceitas.difference)}. Valores das categorias preservados.</p>}
-          <p className="section-empty">Categorias: {fmtBRL.format(somaBrutaReceitas)} · Total informado pela origem: {fmtBRL.format(totalEntradas)}.</p>
           {receitasDonut.length ? (
             <ProportionDonut
               data={receitasDonut.map((d) => ({
@@ -615,6 +613,10 @@ export default function HomePage() {
               message="Nenhuma receita no período selecionado."
             />
           )}
+          <div className="home-category-note">
+            {conciliacaoReceitas.state === 'divergente' && <p className="pending-notice" role="status">Diferença entre a origem e os lançamentos: {conciliacaoReceitas.difference > 0 ? '+' : ''}{fmtBRL.format(conciliacaoReceitas.difference)}. Valores das categorias preservados.</p>}
+            <p className="section-empty">Categorias: {fmtBRL.format(somaBrutaReceitas)} · Total informado pela origem: {fmtBRL.format(totalEntradas)}.</p>
+          </div>
         </section>
         <section className="home-card" aria-labelledby="home-cat-desp">
           <header className="home-card-head">

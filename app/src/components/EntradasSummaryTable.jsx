@@ -3,8 +3,11 @@ import { Fragment, useState } from "react";
 import { CaretDown, CaretRight } from "@phosphor-icons/react";
 import "./EntradasSummaryTable.css";
 
+/** Formatação brasileira uniforme para linhas principais e categorias filhas. */
+const percentFmt = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const fmt = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
+/** Participação em percentual, preservando os valores brutos e o total informado. */
 function pct(value, total) {
   return total > 0 ? (value / total) * 100 : 0;
 }
@@ -56,7 +59,7 @@ export default function EntradasSummaryTable({ rows, total, totalLabel = "Total"
                   <td className="num">{fmt.format(row.value)}</td>
                   <td className="num">
                     <div className="participacao-cell">
-                      <span>{pct(row.value, total).toFixed(1)}%</span>
+                      <span>{percentFmt.format(pct(row.value, total))}%</span>
                       <div className="bar-track">
                         <div className="bar-fill" style={{ width: `${pct(row.value, total)}%`, background: row.color }} />
                       </div>
@@ -68,7 +71,7 @@ export default function EntradasSummaryTable({ rows, total, totalLabel = "Total"
                     <tr key={`${categoryLabel(row.label)}/${categoryLabel(filho.label)}`} className="row-filho">
                       <td>{categoryLabel(filho.label)}</td>
                       <td className="num">{fmt.format(filho.value)}</td>
-                      <td className="num">{pct(filho.value, total).toFixed(1)}%</td>
+                      <td className="num">{percentFmt.format(pct(filho.value, total))}%</td>
                     </tr>
                   ))}
               </Fragment>

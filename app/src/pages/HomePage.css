@@ -629,3 +629,46 @@
   .home-analysis-switch { width: 100%; }
   .home-analysis-switch button { flex: 1; padding-inline: 12px; }
 }
+
+/* Refinamento Unslop: preserva marca e semântica financeira; mudanças restritas à Home. */
+.home-period-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-left: 2px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.home-period-note strong { color: var(--text-primary); font-weight: 600; }
+.home-history-retry {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.home-history-retry:hover { background: var(--bg-panel-hover); }
+.home-history-retry:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.home .pending-notice p { margin: 0 0 12px; }
+.home .section-empty .home-history-retry { margin: 8px 0 0 8px; }
+/* O gráfico precede a conciliação para os dois cartões manterem o mesmo alinhamento. */
+.home-categories .home-card { justify-content: flex-start; }
+.home-category-note { display: flex; flex-direction: column; gap: 8px; }
+.home-category-note > p { margin: 0; line-height: 1.5; }
+.home-category-note .pending-notice { padding: 12px 16px; }
+.home-detalhes-corpo { gap: 16px; padding-top: 16px; }
+.home-detalhes-corpo .page-section { gap: 12px; }
+.home-detalhes-corpo .pending-notice { margin: 0; padding: 12px 16px; }
+.home-detalhes-corpo .section-title { margin: 0; font-weight: 600; }
+.home-detalhes-corpo .entradas-summary-table .num { font-variant-numeric: tabular-nums; }
+/* Mantém a alteração dos rótulos de contexto exclusiva da rota Visão geral. */
+.app-shell:has(.home) .context-label { text-transform: none; letter-spacing: 0; font-size: 12px; }
