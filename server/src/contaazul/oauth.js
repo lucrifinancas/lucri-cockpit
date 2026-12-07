@@ -5,10 +5,12 @@ import { diagnosticoHttp, diagnosticoSeguro, diagnosticoLocal } from '../utils/d
 // trocarmos de ERP ou o Conta Azul mudar o contrato deles, é só mexer neste
 // arquivo, sem afetar o resto do backend.
 
-const AUTH_URL = "https://auth.contaazul.com/login";
-const TOKEN_URL = "https://auth.contaazul.com/oauth2/token";
+/** Endereços oficiais após a migração OAuth publicada em 14/08/2026. */
+const AUTH_URL = "https://login.contaazul.com/#/oauth/authorize";
+const TOKEN_URL = "https://api-v2.contaazul.com/oauth/token";
 const SCOPE = "openid profile aws.cognito.signin.user.admin";
 
+/** Query dentro do fragmento: a rota OAuth do login é processada pela aplicação do provedor. */
 export function gerarUrlAutorizacao(env, state) {
   const params = new URLSearchParams({
     response_type: "code",
@@ -20,7 +22,7 @@ export function gerarUrlAutorizacao(env, state) {
   return `${AUTH_URL}?${params.toString()}`;
 }
 
-/** Faz a mesma troca OAuth, preservando apenas status/código permitido em falhas. */
+/** Usa o endpoint oficial de tokens e preserva apenas status/código permitido em falhas. */
 async function solicitarToken(env, body, etapa) {
   const inicio = Date.now();
   const medidas = () => ({ tentativas: 1, duracao_ms: Math.max(0, Date.now() - inicio), recurso: 'oauth_token' });
@@ -50,7 +52,7 @@ async function solicitarToken(env, body, etapa) {
   return { ...data, expires_in: expiresIn };
 }
 
-/** Code por tokens; não muda URL, scopes, credenciais ou fluxo de consentimento. */
+/** Code por tokens no endpoint atual, mantendo scopes, credenciais e callback cadastrados. */
 export async function trocarCodePorToken(env, code) {
   const dados = await solicitarToken(env, { grant_type: 'authorization_code', code, redirect_uri: env.CONTA_AZUL_REDIRECT_URI }, 'autorizacao');
   if (!dados.refresh_token) throw new ContaAzulOperacaoError(diagnosticoSeguro({ versao: 1, origem: 'resposta_conta_azul', etapa: 'autorizacao', tipo: 'RESPOSTA_INVALIDA', status_origem: 200 }));
