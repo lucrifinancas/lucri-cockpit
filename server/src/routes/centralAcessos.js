@@ -18,9 +18,10 @@ async function validarAcesso(db, body) {
   } else if (body.cliente_id != null) return 'Contas da equipe Lucri não ficam vinculadas a uma única empresa.';
   return null;
 }
-const publicUser = `SELECT u.id, u.email, u.papel, u.cliente_id, u.ativo, u.sessao_versao, u.criado_em,
+/** Somente o master recebe atividade agregada; nunca inclui credenciais ou histórico de navegação. */
+const publicUser = `SELECT u.id, u.email, u.papel, u.cliente_id, u.ativo, u.sessao_versao, u.criado_em, a.ultimo_login_em, a.metodo_login, a.ultima_atividade_em,
   COALESCE(p.nome, NULLIF(trim(COALESCE(u.nome,'') || ' ' || COALESCE(u.sobrenome,'')),''), u.email) AS nome,
-  c.nome AS empresa FROM usuarios u LEFT JOIN usuario_perfis p ON p.usuario_id=u.id LEFT JOIN clientes c ON c.id=u.cliente_id`;
+  c.nome AS empresa FROM usuarios u LEFT JOIN usuario_perfis p ON p.usuario_id=u.id LEFT JOIN clientes c ON c.id=u.cliente_id LEFT JOIN usuario_atividade a ON a.usuario_id=u.id`;
 centralAcessosRoutes.get('/usuarios', async c => {
   const {results:usuarios}=await c.env.DB.prepare(publicUser+' ORDER BY u.email').all();
   const {results:convites}=await c.env.DB.prepare('SELECT v.id, v.email, v.cliente_id, c.nome AS empresa FROM convites_cliente v JOIN clientes c ON c.id=v.cliente_id ORDER BY v.email').all();

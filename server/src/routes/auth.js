@@ -12,6 +12,8 @@ import { criarSessao, lerSessaoValida, encerrarSessao } from "../auth/sessao.js"
 import { enviarEmailResetSenha } from "../email/resend.js";
 import { dentroDoLimite } from "../db/limiteTaxa.js";
 
+import { registrarAtividadeSegura } from '../db/atividadeUsuarios.js';
+
 export const authRoutes = new Hono();
 
 const RESET_SENHA_VALIDADE_MINUTOS = 60;
@@ -56,6 +58,7 @@ authRoutes.post("/login", async (c) => {
   }
 
   await criarSessao(c, usuario, c.env.JWT_SECRET);
+  await registrarAtividadeSegura(c, usuario, 'senha');
 
   return c.json({
     email: usuario.email,
@@ -69,6 +72,7 @@ authRoutes.get("/me", async (c) => {
   if (!sessao) {
     return c.json({ erro: "Não autenticado." }, 401);
   }
+  c.set('usuario', sessao);
   return c.json({
     email: sessao.email,
     papel: sessao.papel,

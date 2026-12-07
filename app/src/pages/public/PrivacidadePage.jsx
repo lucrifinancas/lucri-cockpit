@@ -2,9 +2,10 @@ import { Link } from 'react-router-dom';
 import PublicPage from './PublicPage';
 import { privacyContact } from './privacyContact';
 
+/** Descreve os dados efetivamente tratados, incluindo uso agregado restrito ao administrador. */
 export default function PrivacidadePage(){
  return <PublicPage title="Privacidade e cookies" description="Saiba quais informações o Lucri Cockpit utiliza para permitir o acesso, apresentar seus dados financeiros e manter a segurança da conta.">
-  <p className="public-updated">Atualizado em 13 de novembro de 2026.</p>
+  <p className="public-updated">Atualizado em 7 de dezembro de 2026.</p>
   <section><h2>Quem opera o Cockpit</h2><p>O Lucri Cockpit é disponibilizado pela {privacyContact.organization} para a equipe e para usuários autorizados das empresas atendidas.</p>
    {privacyContact.taxId&&<p>CNPJ: {privacyContact.taxId}.</p>}
    <p>A empresa atendida fornece ou autoriza o acesso aos dados financeiros apresentados no serviço. O tratamento desses dados também considera o serviço contratado e as responsabilidades de cada parte.</p>
@@ -13,6 +14,7 @@ export default function PrivacidadePage(){
    <li><strong>Conta e perfil:</strong> nome, e-mail, foto opcional, perfil de acesso e empresa vinculada. As senhas são armazenadas como resumos criptográficos, e não como texto legível.</li>
    <li><strong>Dados financeiros:</strong> lançamentos, categorias, saldos e históricos obtidos da integração com o Conta Azul. Podem incluir nomes e informações de pessoas que constam nesses registros.</li>
    <li><strong>Relatórios:</strong> PDFs disponibilizados pela equipe para cada empresa e informações sobre o envio desses arquivos.</li>
+   <li><strong>Uso da plataforma:</strong> data e método do último login (senha ou Google) e data da última atividade autenticada no Cockpit, disponíveis ao administrador para acompanhar a utilização. A atividade é atualizada em intervalos de até cinco minutos; não é uma indicação de presença online. O acesso assistido e as consultas do ChatGPT não são contados como uso do cliente. Esse registro não armazena IP, navegador ou conteúdo financeiro.</li>
    <li><strong>Segurança e suporte:</strong> referências de erro, operações realizadas, versões da aplicação e histórico de alterações de categorias, perfis e permissões.</li>
   </ul><p>Essas informações permitem prestar o serviço, organizar o acesso por empresa, manter a segurança e investigar falhas. A infraestrutura também processa informações técnicas necessárias à conexão.</p></section>
   <section><h2>Cookies necessários ao acesso</h2><p>Os cookies do Cockpit mantêm sua autenticação e protegem os fluxos de entrada. Eles não oferecem uma opção de recusa que permita continuar usando a mesma sessão autenticada: se forem bloqueados ou apagados, pode ser necessário entrar novamente.</p>

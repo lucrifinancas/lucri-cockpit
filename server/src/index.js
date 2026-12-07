@@ -20,8 +20,11 @@ import { perfisRoutes } from './routes/perfis.js';
 import { centralAcessosRoutes } from './routes/centralAcessos.js';
 import { mcpAcessosRoutes } from './routes/mcpAcessos.js';
 
+import { observarAtividade } from './middleware/atividadeUsuarios.js';
+
 const app = new Hono();
 app.use('*', observarRequisicao);
+app.use('/api/*', observarAtividade);
 
 // Tratamento central de erros — qualquer rota que jogue esse erro específico
 // vira uma resposta clara (409), em vez de um 500 genérico que o front não

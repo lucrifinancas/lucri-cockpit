@@ -7,6 +7,8 @@ import { criarSessao } from "../auth/sessao.js";
 import { ehDesenvolvimento } from "../auth/origem.js";
 import { criarHashSenha } from "../auth/senha.js";
 
+import { registrarAtividadeSegura } from '../db/atividadeUsuarios.js';
+
 export const authGoogleRoutes = new Hono();
 
 // Senha aleatória que ninguém digita — só pra satisfazer a coluna NOT NULL
@@ -84,5 +86,6 @@ authGoogleRoutes.get("/callback", async (c) => {
 
   if (usuario.ativo === 0) return c.redirect(`${urlApp}/?google=acesso_desativado`);
   await criarSessao(c, usuario, c.env.JWT_SECRET);
+  await registrarAtividadeSegura(c, usuario, 'google');
   return c.redirect(urlApp);
 });
